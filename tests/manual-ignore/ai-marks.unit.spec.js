@@ -4,6 +4,9 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
+// The config is headed for the login setup, and a CI runner has no display.
+test.use({ headless: true });
+
 // AiMarks (src/manual-ignore/ai-marks.js) as Node units over a hand-rolled fake
 // DOM: how a scan finds each AI game's row, and what that costs on a long list.
 // The marks themselves are ai-flag.spec's, in a browser.
