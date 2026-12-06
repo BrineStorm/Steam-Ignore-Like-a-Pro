@@ -2,25 +2,16 @@
 (function() {
     'use strict';
 
-    // The gear of the settings tab: eight teeth that narrow to flat tips, with
+    // The settings gear: eight teeth that narrow to flat tips, with
     // gaps wider than the teeth.
     const GEAR_D = 'M10.3 3.98L10.54 0.9L13.46 0.9L13.7 3.98A8.2 8.2 0 0 1 16.47 5.12L18.82 3.11L20.89 5.18L18.88 7.53A8.2 8.2 0 0 1 20.02 10.3L23.1 10.54L23.1 13.46L20.02 13.7A8.2 8.2 0 0 1 18.88 16.47L20.89 18.82L18.82 20.89L16.47 18.88A8.2 8.2 0 0 1 13.7 20.02L13.46 23.1L10.54 23.1L10.3 20.02A8.2 8.2 0 0 1 7.53 18.88L5.18 20.89L3.11 18.82L5.12 16.47A8.2 8.2 0 0 1 3.98 13.7L0.9 13.46L0.9 10.54L3.98 10.3A8.2 8.2 0 0 1 5.12 7.53L3.11 5.18L5.18 3.11L7.53 5.12A8.2 8.2 0 0 1 10.3 3.98Z M15.8 12A3.8 3.8 0 1 0 8.2 12A3.8 3.8 0 1 0 15.8 12Z';
     const GEAR = '<svg class="tab-ico gear-ico" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">'
         + `<path fill="currentColor" stroke="currentColor" stroke-width=".9" stroke-linejoin="round" fill-rule="evenodd" d="${GEAR_D}"/></svg>`;
 
-    // The language tab's globe, before the panel's language code (drawn in the
-    // AI tab's letters by TabBar.relabel, the code as text out of sight) and
-    // the panel's caret after it.
-    const GLOBE = '<svg class="tab-ico globe-ico" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"'
-        + ' fill="none" stroke="currentColor" stroke-width="1.8">'
-        + '<circle cx="12" cy="12" r="9.2"/><ellipse cx="12" cy="12" rx="4.1" ry="9.2"/>'
-        + '<path d="M2.8 12H21.2M4.4 7.4H19.6M4.4 16.6H19.6"/></svg>';
-
     // The AI tab's glyph: the word AI with a filter funnel right of it, a
     // frame round the word and a strike through it. Which of the frame and
     // the strike shows, and in what colour, follows the level the AI tab's
-    // slider shows (popup.css #tab-ai). The word comes first and the
-    // language tab's code after its globe, so the two never read alike.
+    // slider shows (popup.css #tab-ai).
     const AI_LETTERS = 'M5.17 16.5 7.25 5.5H10.02L12.07 16.5H9.83L9.46 14.18H7.85L7.47 16.5ZM8.06 12.72H9.23L8.65 8.43ZM14.4 16.5V5.5H16.83V16.5Z';
     const AI_SLASH = '<polygon points="2.88,15.02 20.04,9.52 18.88,6.32 2.2,13.14"/>';
     const AI_FRAME = 'x="3.2" y="3.4" width="15.6" height="15.2" rx="2.4" pathLength="1"';
@@ -31,6 +22,18 @@
         + `<g class="ai-slash">${AI_SLASH}<circle cx="2.54" cy="14.08" r="1"/><circle cx="19.46" cy="7.92" r="1.7"/></g>`
         + `<path class="ai-funnel" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round" d="${AI_FUNNEL}"/>`
         + '</svg>';
+
+    // The Tags tab's glyph: a price tag with its hole. Its body takes the
+    // level's colour while a tag is picked (popup.css #tab-tags).
+    const TAG_GLYPH = '<svg class="tab-ico tag-ico" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">'
+        + '<path class="tag-body" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"'
+        + ` d="${window.ILAP_Icons.TAG_PATH}"/>`
+        + '<circle cx="6.4" cy="6.4" r="1.5" fill="currentColor"/></svg>';
+
+    // The blue snowflake after the title that turns the snow on and off
+    // (ui/snow.js). The CFPB Design System's snowflake icon, CC0.
+    const FLAKE = '<svg viewBox="-1 0 19 19" width="14" height="14" fill="currentColor" aria-hidden="true">'
+        + '<path d="M16.11 10.317a.554.554 0 0 1-.204.757l-1.83 1.053.943.545a.554.554 0 1 1-.554.96l-.953-.55-.003 2.13a.554.554 0 0 1-.554.553.554.554 0 0 1-.554-.555l.004-2.768-3.35-1.934v3.873l2.39 1.38a.554.554 0 0 1-.554.96l-1.837-1.06v1.094a.554.554 0 0 1-1.108 0V15.66l-1.837 1.06a.554.554 0 0 1-.554-.96l2.39-1.38v-3.873l-3.35 1.934.004 2.768a.554.554 0 0 1-.553.555h-.001a.554.554 0 0 1-.554-.553l-.003-2.13-.953.55a.554.554 0 1 1-.554-.96l.943-.545-1.83-1.054a.554.554 0 1 1 .553-.96l2.386 1.374 3.358-1.94L4.033 7.61 1.647 8.983a.554.554 0 1 1-.553-.961l1.83-1.053-.943-.545a.554.554 0 1 1 .554-.96l.953.55.003-2.13a.554.554 0 0 1 .554-.554.554.554 0 0 1 .554.555l-.004 2.768 3.35 1.935V4.715l-2.39-1.38a.554.554 0 0 1 .554-.96l1.837 1.06V2.341a.554.554 0 1 1 1.108 0v1.094l1.837-1.06a.554.554 0 0 1 .554.96l-2.39 1.38v3.873l3.35-1.935-.004-2.768a.554.554 0 0 1 .553-.554h.001a.554.554 0 0 1 .554.553l.003 2.13.953-.55a.554.554 0 1 1 .554.96l-.943.545 1.83 1.053a.554.554 0 1 1-.553.96L12.966 7.61 9.61 9.548l3.357 1.939 2.387-1.374a.554.554 0 0 1 .757.204z"/></svg>';
 
     // Single source of truth for the popup body markup. Mounted into the popup
     // window (ui/popup.html) AND into the on-page shadow-DOM widget, so both
@@ -67,7 +70,9 @@
               <span class="queue-barber" aria-hidden="true"></span>
               <span class="queue-badge"><span class="queue-jobs-chip" id="queue-jobs-chip">0</span><svg class="queue-ring" aria-hidden="true"><rect class="queue-ring-track" width="100%" height="100%" rx="4" pathLength="100"/><rect class="queue-ring-fill" width="100%" height="100%" rx="4" pathLength="100"/></svg></span>
             </button>
-          <span id="ilap-title">Steam Ignore Like a Pro</span>
+          <!-- The full name for the master switch (aria-labelledby) and screen
+               readers. The seen title ends in the snow button. -->
+          <span class="ilap-title"><span id="ilap-title">Steam Ignore Like a Pro</span><button type="button" id="snow-btn" aria-pressed="false">${FLAKE}</button></span>
         </span>
         <!-- The switch turns the whole extension on and off, so its name is the
              extension's own (aria-labelledby). -->
@@ -102,13 +107,13 @@
                  row last typed in or clicked), one Un-ignore in the menu's lower right
                  corner for the picked row (the panel has no room for a row of its own). The
                  count row is a -[ ]+ stepper whose field has the undoable total as
-                 its pale hint (double-click the empty field to take all of it).
+                 its pale hint (double-click or Tab in the empty field takes all of it).
                  Creators: the ignored creators in a droplist and their Un-ignore;
                  the tab line shows only while the account ignores a creator. -->
             <div id="undo-menu" class="undo-menu">
               <div class="undo-tabs" id="undo-tabs" role="tablist" hidden>
                 <button type="button" class="undo-tab" id="undo-tab-games" role="tab" aria-selected="true" aria-controls="undo-pane-games" data-i18n="undo_tab_games">Games</button>
-                <button type="button" class="undo-tab" id="undo-tab-creators" role="tab" aria-selected="false" aria-controls="undo-pane-creators" tabindex="-1" data-i18n="undo_tab_creators">Creators</button>
+                <button type="button" class="undo-tab" id="undo-tab-creators" role="tab" aria-selected="false" aria-controls="undo-pane-creators" data-i18n="undo_tab_creators">Creators</button>
               </div>
               <div id="undo-pane-games" role="tabpanel" aria-labelledby="undo-tab-games">
                 <label class="undo-pick">
@@ -162,28 +167,49 @@
           <div id="dynamic-hint" class="hint"></div>
 
           <!-- The tab line and the panel that drops down under it (ui/popup_tabs.js).
-               One tab open or none. Four equal cells: in the line's left corner,
-               before the tabs, the button that slides the built-in lists out
-               (ui/popup_presets.js), then the AI filters, the language (a globe and
-               the panel's language code, its grid opens as the tab's pane) and the settings gear. A
+               Four equal cells. In the line's left corner the button that slides
+               the built-in lists out (ui/popup_presets.js), then the AI filters and
+               the Steam tags, the two tabs, whose panes open under the line, and the
+               settings gear, which slides the settings screen in. The gear has the
+               panel's language code on a blue square at its lower right corner. A
                button's name is its own tooltip and its aria-label (TabBar.relabel).
-               The tabs stay live while the extension is off: settings has the
-               language and the surface picker. The lists button goes dead then
+               The line stays live while the extension is off, so settings has
+               the language and the surface picker. The lists button goes dead then
                (ListPanes.setMasterOff). -->
           <div id="tabline" data-master-exempt>
-            <button type="button" class="tab" id="lists-btn" aria-expanded="false" aria-controls="lists-drawer">${window.ILAP_Icons.PRESETS}<svg class="lists-back" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M12 5.5 5.5 12l6.5 6.5M19 5.5 12.5 12l6.5 6.5"/></svg></button>
+            <button type="button" class="tab" id="lists-btn" aria-expanded="false" aria-controls="lists-drawer">${window.ILAP_Icons.PRESETS}<svg class="lists-back" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M12 5.5 5.5 12l6.5 6.5M19 5.5 12.5 12l6.5 6.5"/></svg><span class="lists-dot" aria-hidden="true"></span></button>
             <div id="tabbar" role="tablist">
-              <button type="button" role="tab" class="tab" id="tab-ai" data-tab="ai" aria-controls="tab-panel" aria-selected="false" tabindex="-1"><span class="ai-ico">${AI_GLYPH}<span class="tab-word">AI</span></span></button>
-              <button type="button" role="tab" class="tab" id="tab-lang" data-tab="lang" aria-controls="tab-panel" aria-selected="false" tabindex="-1">${GLOBE}<svg class="lang-glyph" id="lang-glyph" height="22" aria-hidden="true"></svg><span class="lang-caret" aria-hidden="true"></span><span class="tab-word" id="lang-code">EN</span></button>
-              <button type="button" role="tab" class="tab" id="tab-settings" data-tab="settings" aria-controls="tab-panel" aria-selected="false" tabindex="-1">${GEAR}</button>
+              <button type="button" role="tab" class="tab" id="tab-ai" data-tab="ai" aria-controls="tab-panel" aria-selected="false"><span class="ai-ico">${AI_GLYPH}<span class="tab-word">AI</span></span><span class="news-dot" aria-hidden="true"></span></button>
+              <button type="button" role="tab" class="tab" id="tab-tags" data-tab="tags" aria-controls="tab-panel" aria-selected="false">${TAG_GLYPH}</button>
             </div>
+            <button type="button" class="tab" id="settings-btn" aria-controls="settings-layer"><span class="gear-box">${GEAR}<span class="gear-lang" aria-hidden="true"><svg class="gear-code" id="gear-code" height="7"></svg></span></span><span class="news-dot" aria-hidden="true"></span></button>
             <span class="tab-tip" id="tab-tip" role="tooltip"></span>
           </div>
           <div id="tab-panel" role="tabpanel" data-master-exempt>
             <div class="tab-pane" data-pane="ai" id="ai-tab-pane" hidden></div>
-            <div class="tab-pane" data-pane="lang" id="lang-pane" data-master-exempt hidden></div>
-            <div class="tab-pane settings-content" data-pane="settings" id="settings-placeholder" hidden></div>
+            <div class="tab-pane" data-pane="tags" id="tags-tab-pane" hidden></div>
           </div>
+      </div>
+
+      <!-- The settings screen (SettingsView, ui/popup_tabs.js). The gear slides
+           the panel out to the left and this in from the right. The arrow and
+           Escape slide it back. Two pages under one tab line, stacked in one
+           cell, so the screen is as tall as the taller page and keeps its
+           height as they switch. Nothing in it scrolls: in the widget the
+           panel drops its cap to the viewport while the screen is in. -->
+      <div id="settings-layer" hidden>
+        <div class="set-head">
+          <button type="button" class="set-back" id="settings-back"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M15 9H3.5M8 4 3 9l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="set-tabs" id="set-tabs" role="tablist">
+            <button type="button" role="tab" class="set-tab" id="set-tab-gen" data-page="gen" aria-controls="settings-placeholder" aria-selected="true"></button>
+            <button type="button" role="tab" class="set-tab" id="set-tab-lang" data-page="lang" aria-controls="lang-pane" aria-selected="false"></button>
+            <span class="set-ink" id="set-ink" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="set-pages" id="set-pages">
+          <div class="set-page settings-content" data-page="gen" id="settings-placeholder" role="tabpanel" aria-labelledby="set-tab-gen"></div>
+          <div class="set-page off" data-page="lang" id="lang-pane" role="tabpanel" aria-labelledby="set-tab-lang"></div>
+        </div>
       </div>
     </div>
     </div>`;

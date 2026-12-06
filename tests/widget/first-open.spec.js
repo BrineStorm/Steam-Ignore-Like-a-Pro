@@ -1,9 +1,8 @@
 // The first open of the widget panel must never show the bare popup markup.
 // initPopup reads storage asynchronously (the UI keys, then the ignore log for
-// the undo button, then the settings panel if its accordion was left open), so
-// a panel revealed before those land flashes the static markup for a frame: a
-// broken header icon, the master toggle off, Total 0 / Last None, no gesture
-// hints, an empty settings accordion that then grows.
+// the undo button), so a panel revealed before those land flashes the static
+// markup for a frame: a broken header icon, the master toggle off, Total 0 /
+// Last None, no gesture hints.
 //
 // A MutationObserver on the panel's class snapshots the panel in the same
 // turn `.open` appears — before the next paint — so the test sees exactly what
@@ -30,7 +29,6 @@ test.describe('on-page widget — first open', () => {
             // No creators either: the undo button stays live while the account
             // ignores any, and the live account's state is not this test's.
             ilap_creators: { ignored: {}, followed: [], ts: Date.now() },
-            ilap_popup_tab: 'settings', // the settings tab restores open: its fill is part of the first frame
         });
         await page.goto(searchUrl());
 
@@ -52,8 +50,6 @@ test.describe('on-page widget — first open', () => {
                     count: $('count-link').textContent.trim(),
                     last: $('last-game').textContent.trim(),
                     hints: $('dynamic-hint').children.length,
-                    settingsOpen: !$('settings-placeholder').hidden,
-                    settingsRows: $('settings-placeholder').children.length,
                     undoDisabled: $('undo-btn').disabled,
                 };
             }).observe(panel, { attributes: true, attributeFilter: ['class'] });
@@ -63,13 +59,11 @@ test.describe('on-page widget — first open', () => {
         await expect(page.locator('.ilap-panel')).toHaveClass(/open/);
 
         const snap = await page.evaluate(() => window.__ilapFirstOpen);
-        expect(snap.iconSrc).toContain('assets/icons/icon48.png');
+        expect(snap.iconSrc).toContain('assets/icons/icon128.png');
         expect(snap.master).toBe(true);              // default on
         expect(snap.count).toBe('42');               // the counter; Steam's total rides the tip
         expect(snap.last).toBe('Hydrated Game');
         expect(snap.hints).toBeGreaterThan(0);       // Ignore / Already played lines
-        expect(snap.settingsOpen).toBe(true);
-        expect(snap.settingsRows).toBeGreaterThan(0); // no empty-then-grow pane
         expect(snap.undoDisabled).toBe(true);        // empty ignore log; the markup ships it enabled
     });
 });

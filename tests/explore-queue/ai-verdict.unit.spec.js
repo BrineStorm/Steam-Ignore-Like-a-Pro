@@ -104,6 +104,13 @@ test.describe('The AI games rule — presets.js aiGames (unit)', () => {
         expect([...aiGames(DATA, KEEP_BOTH)].sort()).toEqual([10, 40]);
     });
 
+    test('the removed box keeps every game whose disclosure was removed, whatever its kind', () => {
+        const data = { ...DATA, airemoved: [20, '40'] };
+        expect([...aiGames(data, { removed: true })].sort()).toEqual([10, 30]);
+        expect([...aiGames(data, { ...KEEP_BOTH, removed: true })].sort()).toEqual([10]);
+        expect([...aiGames(data, KEEP_BOTH)].sort()).toEqual([10, 40]);
+    });
+
     test('a game kept and listed in two years is out of both', () => {
         const data = { ai: { 2024: [5, 6], 2025: [6, 7] }, aikeep: { translation: [6], ingame: [] } };
         expect([...aiGames(data, { translation: true })].sort()).toEqual([5, 7]);
@@ -131,14 +138,6 @@ test.describe('The AI games rule — presets.js aiGames (unit)', () => {
         expect(aiKinds(data)).toBe(kinds);              // built once per data
         expect(aiKinds({ ai: {} }).size).toBe(0);
         expect(aiKinds(null).size).toBe(0);
-    });
-
-    // A hand pick (aimanual) has no disclosure, so its page note says it was marked by hand.
-    test('aiKinds: a game the lists mark by hand is manual', () => {
-        const kinds = aiKinds({ ai: { 2026: [5, 6, 7] }, aimanual: [5, '6'] });
-        expect(kinds.get(5)).toBe('manual');
-        expect(kinds.get(6)).toBe('manual');
-        expect(kinds.get(7)).toBeUndefined();
     });
 
     // The removed text's kind gives way: the game's page note says what happened to it.

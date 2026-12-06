@@ -14,7 +14,8 @@
         PLATFORM: Settings.KEYS.PLATFORM,
         MASTER: Settings.KEYS.MASTER,
         MASK: Settings.KEYS.MASK,
-        UNIGNORE: Settings.KEYS.UNIGNORE
+        UNIGNORE: Settings.KEYS.UNIGNORE,
+        TRAIL: Settings.KEYS.GESTURE_TRAIL
     };
     const CONFIG_STORAGE_KEYS = Object.values(CONFIG_KEYS);
 
@@ -83,6 +84,7 @@
             // becoming one no page could explain.
             const unignore = Settings.normalizeUnignore(res[CONFIG_KEYS.UNIGNORE]);
             if (unignore) this.config.unignoreKey = unignore;
+            this.config.trailEnabled = Settings.isOn(res[CONFIG_KEYS.TRAIL]);
         }
     }
 
@@ -102,7 +104,7 @@
                 if (!Object.keys(changes).some(k => CONFIG_STORAGE_KEYS.includes(k))) return;
                 this.refreshFn().then(config => {
                     this.listeners.forEach(cb => cb(config));
-                });
+                }).catch((e) => console.warn('[ILAP] config refresh failed:', e));
             });
         }
 

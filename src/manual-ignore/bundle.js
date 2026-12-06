@@ -37,12 +37,15 @@
 
     // { name, apps: [{ appid, name }] } for `ref` ({ kind: 'bundle' | 'sub', id }),
     // or null when Steam did not answer with a list. Paced in the ignores'
-    // stream like every read outside a drain pass.
+    // stream like every read outside a drain pass, and a 429 on it raises the
+    // shared penalty: Steam asks for less of everything.
     async function fetchBundle(ref) {
         const idKey = ref.kind === 'bundle' ? 'bundleid' : 'packageid';
-        await window.ILAP.IgnoreGate.paceRead();
+        const Gate = window.ILAP.IgnoreGate;
+        await Gate.paceRead();
         const item = await window.ILAP.SteamNet.fetchStoreItem({ [idKey]: Number(ref.id) },
-            { language: storeLanguage(), country_code: storeCountry() }, { include_included_items: true });
+            { language: storeLanguage(), country_code: storeCountry() }, { include_included_items: true },
+            { onRateLimited: (ms) => Gate.reportRateLimited(ms) });
         if (!item) return null;
         const included = item.included_items && Array.isArray(item.included_items.included_apps)
             ? item.included_items.included_apps
@@ -59,7 +62,8 @@
         // stage(spec)     → Promise<outcome>                (Store.stageBundle)
         // isDone(key)     → bool: the bundle's job already ran to its end (its badge is up)
         // isLoggedIn()    → Promise<bool>
-        // toast(key, params)                                 a push card in this language
+        // toast(key, params, from)                           a push card in this language; with
+        //                                                     `from`, the queued card the capsule flies into
         constructor(deps) {
             for (const name of ['read', 'stage', 'isDone', 'isLoggedIn', 'toast']) {
                 if (typeof deps[name] !== 'function') {
@@ -78,7 +82,7 @@
         }
 
         // An ignore gesture on a bundle capsule. `intent.bundle` = { kind, id },
-        // `intent.reason` the gesture's ignore reason.
+        // `intent.reason` the gesture's ignore reason, `intent.linkElement` the capsule.
         async request(intent) {
             const { kind, id } = intent.bundle;
             const key = kind + '_' + id;
@@ -106,7 +110,7 @@
                 });
                 const kindOf = outcome && outcome.kind;
                 if (kindOf === 'added' || kindOf === 'merged') {
-                    this.toast('bundle_queued', { name: contents.name, n: contents.apps.length });
+                    this.toast('bundle_queued', { name: contents.name, n: contents.apps.length }, intent.linkElement);
                 } else if (kindOf === 'queued') {
                     this.toast('bundle_already_queued');
                 } else if (kindOf === 'full') {

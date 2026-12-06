@@ -112,6 +112,9 @@ test.describe('Manual Ignore — creators', () => {
         await expect(devLink(page)).not.toHaveAttribute('data-ilap-creator', 'ignored');
         await expect.poll(() => calls.length, { timeout: DRAIN_TIMEOUT }).toBe(2);
         expect(calls[1]).toEqual({ clanid: VALVE, ignore: '0' });
+        // The click's focus on the pill does not keep it out once the pointer leaves.
+        await page.mouse.move(0, 0);
+        await expect(pillOf(page)).toBeHidden();
     });
 
     test('with the game\'s creators unread, the pill still works through the creator\'s page', async ({ page, context }) => {

@@ -109,6 +109,8 @@ test.describe('Manual Ignore — master toggle vs the badges', () => {
                 dupAppid: dup ? dup[0] : null,
                 dupCount: dup ? dup[1] : 0,
                 veils: document.querySelectorAll('.ilap-ignored-blur, .ilap-blur-backdrop').length,
+                // Capsules that skipped their own badge for one nearby (ui.js render).
+                nears: document.querySelectorAll('[data-ilap-near]').length,
             };
         }, BLOCKS);
 
@@ -148,6 +150,9 @@ test.describe('Manual Ignore — master toggle vs the badges', () => {
         await setExtensionStorage(context, { ilap_master_enabled: false });
         await expect.poll(async () => (await snap()).total, { timeout: 10000 }).toBe(0);
         expect((await snap()).veils).toBe(0);
+        // Each such capsule is freed with the badge it deferred to. Kept, it
+        // would stay bare after ON wherever that badge does not come back.
+        expect((await snap()).nears).toBe(0);
 
         // …and it stays clean while the page keeps mounting capsules under it.
         await scrollTagPage(page);

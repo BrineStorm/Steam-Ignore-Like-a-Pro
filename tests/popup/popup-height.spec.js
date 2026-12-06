@@ -15,26 +15,23 @@ const {
 // has to fit, and this spec measures the real thing against the number instead of
 // trusting a CSS read.
 //
-// The tallest state is the SETTINGS tab open on ONE feature subcategory, under
-// the "Interface:" caption and the surface switch: Discovery Queue and Manual
-// Ignore are mutually exclusive (popup_settings.js), so the budget is "base +
-// the taller of the two", never both. Manual Ignore is the taller one, and its
-// third gesture select (solo un-ignore) is what first pushed the panel past
-// 600 — the vertical trim that bought it back (no subcategory margins doubling
-// the flex gap, no .stat-row margin inside the flex column) and the language
-// leaving the settings for the tab line are what this spec pins down.
+// The tallest state is the SETTINGS screen (ui/popup_tabs.js SettingsView): it
+// takes the panel's place, with every section open and no scroll of its own, so
+// all of it has to fit. Its language page is the other one measured.
 //
 // Every shipped locale is walked, not just English: the panel is 320px wide, so a
 // longer label wraps and costs height.
 //
-// The language tab's grid is the other tall pane. The two drawers (the lists,
-// the queue) are as tall as the panel and never grow the window: their blocks
-// scroll inside themselves.
+// The two drawers (the lists, the queue) are as tall as the panel and never grow
+// the window: their blocks scroll inside themselves.
 //
 // The on-page widget is deliberately NOT covered here — it caps itself to the
-// viewport and scrolls its own panel (src/widget/main.js); the 600px ceiling is
-// the toolbar window's alone.
+// viewport (src/widget/main.js) and lifts the cap for the settings screen; the
+// 600px ceiling is the toolbar window's alone.
 const POPUP_MAX_H = 600;
+
+// The tags the Tags tab offers, for its picked chips.
+const TAG_IDS = require('../../data/steam-tags.json').ids;
 
 // Worst case the history tooltip can hold: it renders the 3 games after the
 // one in the Recent box (popup_main.js), so three of Steam's longest titles
@@ -72,22 +69,13 @@ async function openPopup(page, context) {
 const panelHeight = (page) => page.evaluate(() => document.body.scrollHeight);
 
 async function openSettings(page) {
-    await page.locator('#tab-settings').click();
-    await page.locator('#dq-section summary').waitFor({ timeout: 5000 });
+    await page.locator('#settings-btn').click();
+    await expect(page.locator('#popup-root')).toHaveClass(/\bset-in\b/);
 }
 
-// A locale switch re-renders the settings body from scratch, so the subcategory
-// comes back collapsed — re-expand it before measuring.
-async function expandSubcat(page, which) {
-    const section = page.locator(`#${which}-section`);
-    if (!(await section.evaluate(el => el.open))) {
-        // Click the title, not the DQ master switch (which stops propagation).
-        await page.locator(`#${which}-section summary .section-title`).click();
-        await expect(section).toHaveJSProperty('open', true);
-    }
-    // The subcategory animates open (block-size .26s); measure after it lands.
-    await page.waitForTimeout(400);
-}
+// The screen follows a relabel's height with a motion: measure after it lands.
+const settled = (page) => page.locator('#popup-root').evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
 
 // Gesture hint rows whose label wrapped: a two-line label is taller than the
 // chip beside it and grows the card (popup.css .hint-label).
@@ -96,6 +84,41 @@ const wrappedHintLabels = (page) => page.evaluate(() =>
         .filter(l => l.querySelector('.hint-label').offsetHeight > l.querySelector('.kbd-key').offsetHeight)
         .map(l => l.querySelector('.hint-label').textContent));
 
+// The five tags whose names, in the panel language `code`, are the widest in
+// a chip's font, widest first (TagCatalog's names, sr reading English).
+const widestTags = (page, code) => page.evaluate(({ ids, code }) => {
+    const list = document.querySelector('#tags-tab-pane .tags-picked');
+    const chip = document.createElement('li');
+    chip.className = 'tags-chip';
+    chip.style.cssText = 'position:absolute;visibility:hidden;max-width:none';
+    const name = chip.appendChild(document.createElement('span'));
+    name.className = 'tags-chip-name';
+    list.appendChild(chip);
+    const all = ids.map((id) => {
+        name.textContent = window.ILAP.TagCatalog.name(id, code);
+        return { id, name: name.textContent, w: name.getBoundingClientRect().width };
+    });
+    chip.remove();
+    return all.sort((a, b) => b.w - a.w).slice(0, 5);
+}, { ids: TAG_IDS, code });
+
+// Every box of the panel that scrolls right now: the page itself, or an
+// element that may scroll (overflow auto or scroll) and has more content than
+// room. Its id or first class.
+const scrollBoxes = (page) => page.evaluate(() => {
+    const doc = document.scrollingElement;
+    const out = doc.scrollHeight > doc.clientHeight || doc.scrollWidth > doc.clientWidth ? ['document'] : [];
+    for (const el of document.body.querySelectorAll('*')) {
+        const s = getComputedStyle(el);
+        const may = (o) => o === 'auto' || o === 'scroll';
+        if (!may(s.overflowY) && !may(s.overflowX)) continue;
+        if (s.visibility === 'hidden' || !el.getClientRects().length || !el.clientHeight) continue;
+        if ((may(s.overflowY) && el.scrollHeight > el.clientHeight)
+            || (may(s.overflowX) && el.scrollWidth > el.clientWidth)) out.push(el.id || String(el.className).split(' ')[0]);
+    }
+    return out;
+});
+
 function shippedLocales(page) {
     return page.evaluate(() =>
         window.ILAP.i18n.getLanguages().filter(l => l.translated).map(l => l.code));
@@ -103,29 +126,10 @@ function shippedLocales(page) {
 
 test.describe('Popup — toolbar window height budget', () => {
 
-    // The language menu opens upward over the settings. Its top must stay in
-    // the window (nothing scrolls up to it), and it must not grow the panel.
-    test('the open language grid fits the window in every locale', async ({ page, context }) => {
-        await openPopup(page, context);
-        await page.locator('#tab-lang').click();
-        await expect(page.locator('#lang-pane')).toBeVisible();
-        const locales = await shippedLocales(page);
-        const tall = [];
-        for (const code of locales) {
-            await setExtensionStorage(context, { ilap_lang: code });
-            await expect(page.locator('.lang-opt.selected')).toHaveAttribute('data-lang', code);
-            await page.waitForTimeout(300);
-            const h = await panelHeight(page);
-            tall.push(`${code}=${h}`);
-            expect(h, `the language grid must fit the ${POPUP_MAX_H}px popup window (${code})`).toBeLessThanOrEqual(POPUP_MAX_H);
-        }
-        console.log('[height] language grid per locale: ' + tall.join(' '));
-    });
-
-    test('the lists drawer and its open year list fit the 600px window in every locale', async ({ page, context }) => {
-        // The lists drop down under the tab line and grow the window down; the
-        // year list drops over the block's rows and ends inside it, scrolling
-        // in its own box, so the window does not grow for it.
+    test('the lists drawer, shut and with its AI folder open, fits the 600px window in every locale', async ({ page, context }) => {
+        // The lists drop down under the tab line and grow the window down. The
+        // AI folder open folds every row under it into one "…" row, so its
+        // years take the room the other lists had.
         await openPopup(page, context);
         const locales = await shippedLocales(page);
         await page.locator('#lists-btn').click();
@@ -134,47 +138,70 @@ test.describe('Popup — toolbar window height budget', () => {
         for (const code of locales) {
             await setExtensionStorage(context, { ilap_lang: code });
             await expect(page.locator('html')).toHaveAttribute('lang', code);
-            await page.locator('.ai-year').click();
-            await expect(page.locator('.ai-years')).toHaveClass(/open/);
-            await page.waitForTimeout(300);
-            const m = await page.evaluate(() => ({
-                panel: document.getElementById('popup-root').getBoundingClientRect().bottom,
-                drawer: document.getElementById('lists-drawer').getBoundingClientRect().bottom,
-                block: document.querySelector('#lists-drawer .drawer-inner').getBoundingClientRect().bottom,
-                years: document.querySelector('.ai-years').getBoundingClientRect().bottom,
-                page: document.documentElement.scrollHeight > document.documentElement.clientHeight,
-            }));
-            const h = await panelHeight(page);
-            tall.push(`${code}=${h}`);
-            expect(h, `the lists drawer must fit the ${POPUP_MAX_H}px popup window (${code})`).toBeLessThanOrEqual(POPUP_MAX_H);
-            expect(m.years, `the year list must end inside the block (${code})`).toBeLessThanOrEqual(m.block + 0.5);
-            expect(m.page, `the window never scrolls (${code})`).toBe(false);
-            await page.keyboard.press('Escape');
-            await expect(page.locator('.ai-years')).not.toHaveClass(/open/);
+            for (const ai of [false, true]) {
+                const head = page.locator('#ai-pane .folder-row');
+                if ((await head.getAttribute('aria-expanded') === 'true') !== ai) await head.click();
+                await expect(page.locator('#ai-pane .fold')).toHaveClass(ai ? /open-done/ : /^(?!.*\bon\b)/);
+                await page.waitForTimeout(300);
+                const h = await panelHeight(page);
+                tall.push(`${code}${ai ? '+ai' : ''}=${h}`);
+                expect(h, `the lists drawer must fit the ${POPUP_MAX_H}px popup window (${code}, AI ${ai ? 'open' : 'shut'})`).toBeLessThanOrEqual(POPUP_MAX_H);
+                expect(await page.evaluate(() => document.documentElement.scrollHeight > document.documentElement.clientHeight),
+                    `the window never scrolls (${code})`).toBe(false);
+            }
         }
         console.log('[height] panel with the lists drawer per locale: ' + tall.join(' '));
     });
 
-    test('tallest state (SETTINGS + Manual Ignore) fits the 600px window in every locale', async ({ page, context }) => {
+    test('an open folder\'s rows stay inside the lists drawer in every locale', async ({ page, context }) => {
+        // A long name in a folder must cut, so its + stays in the drawer.
+        await setExtensionStorage(context, { ilap_lists_folder: 'eula' });
         await openPopup(page, context);
         const locales = await shippedLocales(page);
-        expect(locales.length).toBeGreaterThan(1);
-
-        await openSettings(page);
-
-        const tall = [];
+        await page.locator('#lists-btn').click();
+        await expect(page.locator('#lists-drawer')).toHaveClass(/open/);
         for (const code of locales) {
             await setExtensionStorage(context, { ilap_lang: code });
             await expect(page.locator('html')).toHaveAttribute('lang', code);
-            await expandSubcat(page, 'mi');
+            await expect(page.locator('.folder[data-folder="eula"] > .fold')).toHaveClass(/open-done/);
+            const out = await page.evaluate(() => {
+                const inner = document.querySelector('#lists-drawer .drawer-inner');
+                const edge = inner.getBoundingClientRect().right - parseFloat(getComputedStyle(inner).paddingRight);
+                return [...inner.querySelectorAll('.list-row')]
+                    .filter(r => !r.closest('.fold:not(.on)') && r.getBoundingClientRect().right > edge + 0.5)
+                    .map(r => r.dataset.key);
+            });
+            expect(out, `rows past the drawer's edge (${code})`).toEqual([]);
+        }
+    });
 
-            const h = await panelHeight(page);
-            tall.push(`${code}=${h}`);
-            expect(h, `SETTINGS + Manual Ignore must fit the ${POPUP_MAX_H}px popup window (${code})`)
-                .toBeLessThanOrEqual(POPUP_MAX_H);
+    test('the settings screen, both pages, fits the 600px window in every locale', async ({ page, context }) => {
+        await openPopup(page, context);
+        const locales = await shippedLocales(page);
+        expect(locales.length).toBeGreaterThan(1);
+        for (const code of locales) {
+            await setExtensionStorage(context, { ilap_lang: code });
+            await expect(page.locator('html')).toHaveAttribute('lang', code);
             expect(await wrappedHintLabels(page), `gesture hint labels stay on one line (${code})`).toEqual([]);
         }
-        console.log('[height] SETTINGS + MI per locale: ' + tall.join(' '));
+
+        await openSettings(page);
+        const tall = { gen: [], lang: [] };
+        for (const name of ['gen', 'lang']) {
+            await page.locator(`#set-tab-${name}`).click();
+            await expect(page.locator(`#set-tab-${name}`)).toHaveAttribute('aria-selected', 'true');
+            for (const code of locales) {
+                await setExtensionStorage(context, { ilap_lang: code });
+                await expect(page.locator('html')).toHaveAttribute('lang', code);
+                await settled(page);
+                const h = await panelHeight(page);
+                tall[name].push(`${code}=${h}`);
+                expect(h, `the settings screen (${name}) must fit the ${POPUP_MAX_H}px popup window (${code})`)
+                    .toBeLessThanOrEqual(POPUP_MAX_H);
+            }
+        }
+        console.log('[height] settings per locale: ' + tall.gen.join(' '));
+        console.log('[height] language per locale: ' + tall.lang.join(' '));
     });
 
     test('the open queue with three jobs fits the 600px window in every locale', async ({ page, context }) => {
@@ -207,54 +234,144 @@ test.describe('Popup — toolbar window height budget', () => {
         console.log('[height] queue with 3 jobs per locale: ' + tall.join(' '));
     });
 
-    test('the AI tab\'s Max message fits its room in every locale', async ({ page, context }) => {
+    test('the shut queue leaves the window its height', async ({ page, context }) => {
+        // Hidden, its strips would still make the page taller than the panel.
+        const dlc = (n) => ({
+            id: 'job_d' + n, type: 'dlc', curatorId: 'dlc_' + (1000 + n), curatorName: 'Game ' + n,
+            dlcOf: String(1000 + n), since: 1, total: 60, status: 'pending', addedAt: n,
+        });
+        await setExtensionStorage(context, { ilap_curator_queue: Array.from({ length: 12 }, (_, n) => dlc(n)) });
+        await openPopup(page, context);
+        const panel = () => page.locator('#popup-root').evaluate(el => Math.round(el.getBoundingClientRect().height));
+        expect(await panelHeight(page), 'shut at the start').toBe(await panel());
+        await page.locator('#queue-btn').click();
+        await expect(page.locator('#queue-drawer')).toHaveClass(/open/);
+        await expect(page.locator('#queue-drawer')).not.toHaveClass(/sliding/);
+        await page.locator('#queue-btn').click();
+        await expect(page.locator('#queue-drawer')).not.toHaveClass(/shown/);
+        expect(await panelHeight(page), 'shut again').toBe(await panel());
+    });
+
+    test('the AI tab fits the 600px window at every level in every locale', async ({ page, context }) => {
         await openPopup(page, context);
         const locales = await shippedLocales(page);
         await page.locator('#tab-ai').click();
         await expect(page.locator('#ai-tab-pane')).toBeVisible();
-        const note = page.locator('.ai-level-hint[data-level="4"]');
+        const tall = [];
+        for (const code of locales) {
+            await setExtensionStorage(context, { ilap_lang: code });
+            await expect(page.locator('html')).toHaveAttribute('lang', code);
+            let most = 0;
+            for (const level of [0, 1, 2, 3, 4]) {
+                await page.locator(`#ai-tab-pane .ai-level-tick[data-level="${level}"]`).click();
+                await page.waitForTimeout(300);
+                most = Math.max(most, await panelHeight(page));
+            }
+            tall.push(`${code}=${most}`);
+            expect(most, `the AI tab must fit the ${POPUP_MAX_H}px popup window (${code})`).toBeLessThanOrEqual(POPUP_MAX_H);
+        }
+        console.log('[height] AI tab per locale: ' + tall.join(' '));
+    });
+
+    test('the AI tab\'s Max line fits the room of High\'s shot and boxes in every locale', async ({ page, context }) => {
+        await openPopup(page, context);
+        const locales = await shippedLocales(page);
+        await page.locator('#tab-ai').click();
+        await expect(page.locator('#ai-tab-pane')).toBeVisible();
+        const pane = page.locator('#ai-tab-pane');
+        const info = page.locator('.ai-max-info');
 
         for (const code of locales) {
             await setExtensionStorage(context, { ilap_lang: code });
             await expect(page.locator('html')).toHaveAttribute('lang', code);
-            await page.locator('.ai-level-tick[data-level="4"]').click();
-            await expect(note).toHaveClass(/shown/);
-            const m = await note.evaluate((el) => {
-                const range = document.createRange();
-                range.selectNodeContents(el);
-                const text = range.getBoundingClientRect();
-                const box = el.getBoundingClientRect();
-                return { text: text.height, box: box.height };
-            });
-            expect(m.text, `the message must fit its room (${code})`).toBeLessThanOrEqual(m.box);
+            await page.locator('#ai-tab-pane .ai-level-tick[data-level="3"]').click();
+            await expect(info).toBeHidden();
+            const high = (await pane.boundingBox()).height;
+            const room = await page.locator('.ai-high').evaluate(el => el.getBoundingClientRect().height);
+            await page.locator('#ai-tab-pane .ai-level-tick[data-level="4"]').click();
+            await expect(info).toBeVisible();
+            // Taller than the shot and the boxes, the line would grow every level.
+            const text = await info.evaluate(el => el.getBoundingClientRect().height);
+            expect(text, `the Max line must fit the shot and the boxes' room (${code})`).toBeLessThanOrEqual(room);
+            await expect.poll(async () => (await pane.boundingBox()).height, `the pane shrinks to the line (${code})`).toBeLessThanOrEqual(high);
         }
     });
 
-    test('the two subcategories are mutually exclusive, so the budget is base + the taller one', async ({ page, context }) => {
+    test('the Tags tab with no tag and with its five widest tags fits the 600px window at every level in every locale, and nothing scrolls', async ({ page, context }) => {
+        // Five tags at most, and a chip takes half a row at most (popup.css
+        // .tags-chip), so five take three rows. Each locale's five widest names,
+        // measured in the chip's own font, are the most room the chips can take.
+        test.setTimeout(240 * 1000);   // every language, four levels each
+        await setExtensionStorage(context, { ilap_tag_level: 1, ilap_tag_ids: [] });
         await openPopup(page, context);
-        const base = await panelHeight(page);
-
-        await openSettings(page);
-        await expandSubcat(page, 'dq');
-        const withDq = await panelHeight(page);
-
-        // Opening Manual Ignore must CLOSE Discovery Queue — the whole reason the
-        // budget is one subcategory deep and not two.
-        await expandSubcat(page, 'mi');
-        await expect(page.locator('#dq-section')).toHaveJSProperty('open', false);
-        const withMi = await panelHeight(page);
-
-        expect(withDq).toBeGreaterThan(base);
-        expect(withMi).toBeGreaterThan(withDq);
-        expect(withMi).toBeLessThanOrEqual(POPUP_MAX_H);
-
-        // The panel with both subcategories expanded is the state the mutual
-        // exclusion makes unreachable — and it would not have fitted.
-        const bothOpen = withMi + (withDq - base);
-        expect(bothOpen).toBeGreaterThan(POPUP_MAX_H);
+        const locales = await shippedLocales(page);
+        expect(await page.evaluate(() => window.ILAP.Settings.MAX_TAGS)).toBe(5);
+        await page.locator('#tab-tags').click();
+        await expect(page.locator('#tags-search')).toBeVisible();
+        const chipsIn = page.locator('#tags-tab-pane .tags-picked > li');
+        const tall = [];
+        for (const code of locales) {
+            await setExtensionStorage(context, { ilap_lang: code, ilap_tag_level: 1, ilap_tag_ids: [] });
+            await expect(page.locator('html')).toHaveAttribute('lang', code);
+            await expect(chipsIn).toHaveCount(0);
+            const widest = await widestTags(page, code);
+            let most = 0;
+            for (const ids of [[], widest.map(w => w.id)]) {
+                await setExtensionStorage(context, { ilap_tag_ids: ids });
+                await expect(chipsIn).toHaveCount(ids.length);
+                for (const level of [0, 1, 2, 3]) {
+                    await setExtensionStorage(context, { ilap_tag_level: level });
+                    await expect(page.locator('#tab-tags')).toHaveAttribute('data-level', String(level));
+                    await settled(page);
+                    const h = await panelHeight(page);
+                    most = Math.max(most, h);
+                    const where = `${code}, level ${level}, ${ids.length} tags`;
+                    expect(h, `the Tags tab must fit the ${POPUP_MAX_H}px popup window (${where})`).toBeLessThanOrEqual(POPUP_MAX_H);
+                    expect(await scrollBoxes(page), `nothing scrolls (${where})`).toEqual([]);
+                }
+            }
+            const chips = await page.evaluate(() => {
+                const box = document.querySelector('#tags-tab-pane .tags-picked').getBoundingClientRect();
+                const all = [...document.querySelectorAll('#tags-tab-pane .tags-chip')].map(c => c.getBoundingClientRect());
+                return {
+                    rows: new Set(all.map(r => Math.round(r.top))).size,
+                    out: all.filter(r => r.left < box.left - 0.5 || r.right > box.right + 0.5).length,
+                };
+            });
+            expect(chips.rows, `five chips take three rows at most (${code}: ${widest.map(w => w.name).join(' / ')})`).toBeLessThanOrEqual(3);
+            expect(chips.out, `every chip stays in its row (${code})`).toBe(0);
+            tall.push(`${code}=${most}`);
+        }
+        console.log('[height] Tags tab with its five widest tags per locale: ' + tall.join(' '));
     });
 
-    test('history tooltip is capped to the window it hangs in, in both panel states', async ({ page, context }) => {
+    test('the Tags suggestions open over the panel, upward, and leave its height alone', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_tag_level: 1 });
+        await openPopup(page, context);
+        await page.locator('#tab-tags').click();
+        const search = page.locator('#tags-search');
+        await expect(search).toBeVisible();
+        await settled(page);
+        const before = await panelHeight(page);
+        await search.fill('a');   // the longest list there is
+        const list = page.locator('#tags-suggest');
+        await expect(list).toBeVisible();
+        await list.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+        expect(await panelHeight(page), 'the list takes no room in the panel').toBe(before);
+        const box = await list.boundingBox();
+        const field = await search.boundingBox();
+        expect(box.y + box.height, 'the list opens above the field').toBeLessThanOrEqual(field.y + 1);
+        expect(box.y, 'the list stays in the window').toBeGreaterThanOrEqual(0);
+        await page.keyboard.press('Escape');
+        await expect(list).toBeHidden();
+        expect(await panelHeight(page)).toBe(before);
+        // No match: the list says so in its own room.
+        await search.fill('zzzzqq');
+        await expect(list.locator('.tags-nomatch')).toBeVisible();
+        expect(await panelHeight(page), 'the no-match line takes no room in the panel').toBe(before);
+    });
+
+    test('history tooltip is capped to the window it hangs in', async ({ page, context }) => {
         await setExtensionStorage(context, fatHistory());
         await openPopup(page, context);
 
@@ -286,19 +403,5 @@ test.describe('Popup — toolbar window height budget', () => {
         expect(closed.cap).not.toBe('none');
         expect(closed.bottom).toBeLessThanOrEqual(closed.panel);
         expect(closed.scrolls, 'the worst-case history must fit the collapsed cap').toBe(false);
-        // Off the box first: the open tooltip lies over the tab line.
-        await page.mouse.move(0, 0);
-        await expect(page.locator('#history-list')).toBeHidden();
-
-        // Settings open: a taller panel gives the tooltip more room, but the cap
-        // stays a NUMBER — an uncapped tooltip in a panel that already runs to
-        // ~590px would clear the window edge only by luck.
-        await openSettings(page);
-        await expandSubcat(page, 'mi');
-        const open = await tip();
-        expect(open.cap).not.toBe('none');
-        expect(parseInt(open.cap, 10)).toBeGreaterThan(parseInt(closed.cap, 10));
-        expect(open.bottom).toBeLessThanOrEqual(POPUP_MAX_H);
-        expect(open.scrolls).toBe(false);
     });
 });

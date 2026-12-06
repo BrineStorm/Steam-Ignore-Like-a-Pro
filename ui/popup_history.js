@@ -61,7 +61,7 @@
         },
         [S.BUNDLE]: {
             icon: histGlyph('BUNDLE'),
-            label: (e) => t('history_bundle', { name: e.name }),
+            label: (e) => t(e.dlcs ? 'history_dlcs' : 'history_bundle', { name: e.name }),
         },
         [S.CURATOR]: {
             icon: (e) => `<span class="hist-square" style="${window.ILAP_Filters.fillStyle(e.filter)}"></span>`,
@@ -100,7 +100,7 @@
     // The link an entry opens, as data attributes: its game, else its curator,
     // else its bundle. Numeric ids only, since the URL is built from them
     // (openHistoryEntry).
-    const BUNDLE_PATH = /^(bundle|sub)\/\d+$/;
+    const BUNDLE_PATH = /^(bundle|sub|app)\/\d+$/;
     function historyLink(entry) {
         if (/^\d+$/.test(String(entry.appid))) return { appid: String(entry.appid) };
         if (/^\d+$/.test(String(entry.curatorId))) return { curatorId: String(entry.curatorId) };

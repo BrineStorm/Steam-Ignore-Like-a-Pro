@@ -3,18 +3,12 @@
 // (results.jsonl: one JSON row per game, written by the scraper that reads each
 // game's English store page).
 //
-//   node scripts/build-presets.js <results.jsonl> [--today YYYY-MM-DD] [--verdicts <file>] [--manual <file>] [--changes <file>] [--list <key>=<file>]...
+//   node scripts/build-presets.js <results.jsonl> [--today YYYY-MM-DD] [--verdicts <file>] [--changes <file>] [--list <key>=<file>]... [--dlc-parents <file>]
 //
 // --verdicts: the reviewed answers for aikeep,
 // one JSON row per game { appid, hash, t, l }, the last row per appid wins. A
 // verdict stands while the game's disclosure text still has its hash, and
 // takes the place of the word rules for that game.
-//
-// --manual: AI games picked by hand that the scan does not flag, one JSON row
-// per game { appid, name, date, note }, the last row per appid wins. Such a
-// game goes in the AI list of its release date, the scan's date when the scan
-// has its page, else the row's own, and in `aimanual`. A page the scan saw go
-// away drops it.
 //
 // --changes: the scan's change log (changes.jsonl, one row per changed field).
 // An AI game whose developer took the disclosure off stays in the AI lists, filed
@@ -35,25 +29,43 @@
 //          checkboxes can keep out of the AI lists, by their disclosure's
 //          words (src/ai-disclosure.js): AI only for translation, and live
 //          AI inside the game
-//   aimanual  [appid...]  the --manual games in the AI lists, whose page note
-//                         says they were marked by hand
 //   airemoved [appid...]  the --changes games in the AI lists, whose flag's tooltip on
 //                         their page says the developer removed the disclosure
+//   aidemos  { "<demo appid>": <game appid> }  the demos of the AI games (the
+//            scan's `demos`). A demo follows its game in ai, aikeep and
+//            airemoved, so ignoring it as an AI game reaches the game too.
+//            A demo whose own page shows the disclosure counts as a game of its own.
 //   denuvo   [appid...]  games whose page names Denuvo's DRM among its DRM notices
 //   anticheat [appid...]  games whose page says they use kernel-level anti-cheat,
 //                         Denuvo's among them
 //   iap       [appid...]  games in Steam's In-App Purchases category
 //   vr        [appid...]  games in Steam's VR Only category
 //   <key>     [appid...]  each --list: bad (Known bad games), eula (invasive
-//                         EULA), eularetro (EULA that can change at any time)
+//                         EULA), eularetro (EULA that can change at any time),
+//                         overpriced (Overpriced games, a base price of 100 EUR or more)
 //   lesser    [appid...]  the bad games under 200 reviews, with negative reviews
 //                         or named a simulator, that no verdict marks `known: true`,
-//                         out of bad (Lesser-known bad games)
+//                         and the ones a verdict marks `known: false`, out of bad
+//                         (Lesser-known bad games). Also the Early Access games whose
+//                         page says the developers made no update for STALE_MONTHS
+//                         or more (the scan's `stale`), unless they are in bad
+//   folders  { "<folder>": { lists: [key...], n: <games> } }  the lists tab's
+//            folders (FOLDERS) with two lists or more that have games, and how
+//            many games those have together, a game in two of them counted once
 //   rev      { "<preset key>": "<hash>" }  one per list, see revOf
 //
 // Appids keep the scan's order (newest release first) and are numbers, to keep
 // the file small. The popup reads `rev` to tell whether a list changed since
 // the user ran it, so a list whose games did not change keeps its rev.
+//
+// Also writes data/dlc.json, { "<game appid>": [dlc appid...] }: the DLCs of each
+// game the scan has as 'ok' (the scan's `dlc`), which follow their game when
+// the user ignores it. A separate file, read only when a game is ignored. The
+// scan reads DLCs since it was taught to, so a game last read before then has
+// none in the file whatever it has, and the build says how many there are.
+// --dlc-parents: { "<dlc appid>": <game appid> } from Steam's GetItems
+// (related_items.parent_appid). Its DLCs join their game's, since the page and
+// appdetails leave out part of them. A game outside the scan's 'ok' games gets none.
 //
 // The scan re-reads known pages and appends a row for each, so the LAST row of
 // an appid is the page as it is now (a page that went away ends on a row that
@@ -63,9 +75,13 @@ const path = require('path');
 const { translationOnly, liveAI } = require('../src/ai-disclosure.js');
 
 var OUT = path.join(__dirname, '..', 'data', 'presets.json');
+var DLC_OUT = path.join(__dirname, '..', 'data', 'dlc.json');
 // The review count that makes a bad game a known one (user's call).
 var KNOWN_REVIEWS = 200;
 var NEGATIVE = ['Mostly Negative', 'Negative', 'Very Negative', 'Overwhelmingly Negative'];
+// The months with no update that make an Early Access game abandoned, Steam's
+// "over 2 years ago" (user's call, task 36).
+var STALE_MONTHS = 24;
 
 var MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 // "Feb 24, 2022" (the English page) and "24 Feb, 2022".
@@ -171,41 +187,62 @@ var FLAT = {
     vr: function (row) { return strings(row.cats).indexOf('VR Only') >= 0; },
 };
 
+// The lists tab's folders (ui/popup_presets.js names them), each with its lists.
+var FOLDERS = { bad: ['bad', 'lesser', 'overpriced'], drm: ['denuvo', 'anticheat'], eula: ['eularetro', 'eula'] };
+
+// out.folders from the lists in `out`: the lists of each folder that have
+// games, and their games counted once. A folder left with one list has none.
+function foldersOf(out) {
+    var folders = {};
+    Object.keys(FOLDERS).forEach(function (f) {
+        var lists = FOLDERS[f].filter(function (k) { return Array.isArray(out[k]) && out[k].length > 0; });
+        if (lists.length < 2) return;
+        var games = new Set();
+        lists.forEach(function (k) { out[k].forEach(function (a) { games.add(a); }); });
+        folders[f] = { lists: lists, n: games.size };
+    });
+    return folders;
+}
+
 // `verdicts`: an optional Map appid → { hash, t, l } (see --verdicts).
-// `manual`: an optional Map appid → { date } (see --manual).
 // `lists`: an optional { key: Map appid → { in } } (see --list).
 // `removed`: an optional Map appid → text (removedAi, see --changes).
-function buildPresets(rows, today, verdicts, manual, lists, removed) {
+function buildPresets(rows, today, verdicts, lists, removed) {
     var last = lastRows(rows);
     var ai = {};
     var aikeep = { translation: [], ingame: [] };
-    var aimanual = [];
     var airemoved = [];
     var flat = {};
     Object.keys(FLAT).forEach(function (k) { flat[k] = []; });
+    var aidemos = {};
+    var placed = new Set();
     last.forEach(function (row, appid) {
         if (row.status !== 'ok') return;
         var off = row.ai !== true && !!removed && removed.has(appid);
-        if (row.ai === true || off) {
+        if ((row.ai === true || off) && !placed.has(appid)) {
             var text = off ? removed.get(appid) : row.text;
             var bucket = bucketOf(row.date, today);
-            (ai[bucket] = ai[bucket] || []).push(appid);
             var v = verdicts && verdicts.get(appid);
             if (v && v.hash !== textHash(text)) v = null;   // given for an older text
-            if (v ? v.t : translationOnly(text, row.name)) aikeep.translation.push(appid);
-            if (v ? v.l : liveAI(text)) aikeep.ingame.push(appid);
-            if (off) airemoved.push(appid);
+            var t = v ? v.t : translationOnly(text, row.name);
+            var l = v ? v.l : liveAI(text);
+            // The game's demos count as the game: they follow it in its list
+            // and its kinds, and `aidemos` names the game a demo belongs to.
+            var own = [appid].concat(strings(row.demos).map(Number).filter(function (d) {
+                return Number.isInteger(d) && d > 0 && !placed.has(d) && !(last.has(d) && last.get(d).ai === true);
+            }));
+            own.forEach(function (a) {
+                placed.add(a);
+                (ai[bucket] = ai[bucket] || []).push(a);
+                if (t) aikeep.translation.push(a);
+                if (l) aikeep.ingame.push(a);
+                if (off) airemoved.push(a);
+                if (a !== appid) aidemos[a] = appid;
+            });
         }
         Object.keys(FLAT).forEach(function (k) {
             if (FLAT[k](row)) flat[k].push(appid);
         });
-    });
-    if (manual) manual.forEach(function (m, appid) {
-        var row = last.get(appid);
-        if (row && (row.status !== 'ok' || row.ai === true || airemoved.indexOf(appid) >= 0)) return;   // page gone, or in the lists already
-        var bucket = bucketOf(row ? row.date : m.date, today);
-        (ai[bucket] = ai[bucket] || []).push(appid);
-        aimanual.push(appid);
     });
     Object.keys(lists || {}).forEach(function (k) {
         var list = flat[k] = flat[k] || [];
@@ -216,39 +253,102 @@ function buildPresets(rows, today, verdicts, manual, lists, removed) {
     });
     // Known bad games keeps the games picked by hand (`known: true`) and the ones
     // with KNOWN_REVIEWS reviews or more, unless their reviews are negative or
-    // they are simulators. The rest make Lesser-known bad games (user's call).
+    // they are simulators. The rest make Lesser-known bad games (user's call),
+    // and so does a game a verdict marks `known: false` by hand. Abandoned Early
+    // Access games join them in the scan's order.
+    var lesser = new Set();
     if (flat.bad) {
-        var lesser = flat.lesser = [];
         flat.bad = flat.bad.filter(function (appid) {
             var row = last.get(appid);
-            var known = lists.bad.get(appid).known === true || ((row.nrev || 0) >= KNOWN_REVIEWS
+            var pick = lists.bad.get(appid).known;
+            var known = pick === true || (pick !== false && (row.nrev || 0) >= KNOWN_REVIEWS
                 && NEGATIVE.indexOf(row.reviews) < 0 && !/simulator/i.test(row.name || ''));
-            if (!known) lesser.push(appid);
+            if (!known) lesser.add(appid);
             return known;
         });
     }
+    var inBad = new Set(flat.bad || []);
+    last.forEach(function (row, appid) {
+        if (row.status === 'ok' && row.stale >= STALE_MONTHS && !inBad.has(appid)) lesser.add(appid);
+    });
+    if (flat.bad || lesser.size) flat.lesser = Array.from(last.keys()).filter(function (a) { return lesser.has(a); });
 
     // No key order here: JSON keys that look like integers come back sorted
     // ascending whatever the order written, so the popup orders the menu itself.
     var rev = {};
     Object.keys(ai).forEach(function (k) { rev['ai_' + k] = revOf(ai[k]); });
-    var out = { ai: ai, aikeep: aikeep, aimanual: aimanual, airemoved: airemoved };
+    var out = { ai: ai, aikeep: aikeep, airemoved: airemoved, aidemos: aidemos };
     Object.keys(flat).forEach(function (k) {
         out[k] = flat[k];
         rev[k] = revOf(flat[k]);
     });
+    out.folders = foldersOf(out);
     out.rev = rev;
     return out;
 }
 
-function readRows(file) {
-    return fs.readFileSync(file, 'utf8').split(/\r?\n/).map(function (line) {
-        if (!line.trim()) return null;
-        try { return JSON.parse(line); } catch (e) { return null; } // a half-written last line
+// data/dlc.json from the scan, and how many 'ok' games were last read before the
+// scan learned DLCs (`stale`). The first row with `dlc` or `demos` marks the
+// day it did (`since`, unix seconds, null with no such row): both came in the same
+// change of the scan. `parents`: an optional { "<dlc>": <game> } (see --dlc-parents).
+function buildDlc(rows, parents) {
+    var last = lastRows(rows);
+    var since = null;
+    rows.forEach(function (row) {
+        if (row && (row.dlc || row.demos) && Number.isFinite(row.ts) && (since === null || row.ts < since)) since = row.ts;
     });
+    var dlc = {};
+    var stale = 0;
+    last.forEach(function (row, appid) {
+        if (row.status !== 'ok') return;
+        if (since === null || !(row.ts >= since)) stale++;
+        var own = strings(row.dlc).map(Number).filter(function (d, i, all) {
+            return Number.isInteger(d) && d > 0 && d !== appid && all.indexOf(d) === i;
+        });
+        if (own.length) dlc[appid] = own;
+    });
+    Object.keys(parents || {}).forEach(function (k) {
+        var d = Number(k);
+        var game = Number(parents[k]);
+        var row = last.get(game);
+        if (!Number.isInteger(d) || d <= 0 || d === game || !row || row.status !== 'ok') return;
+        var own = dlc[game] = dlc[game] || [];
+        if (own.indexOf(d) < 0) own.push(d);
+    });
+    return { dlc: dlc, since: since, stale: stale };
 }
 
-// The verdicts or manual file as a Map appid → its last row, with the same
+function parseRow(line) {
+    if (!line.trim()) return null;
+    try { return JSON.parse(line); } catch (e) { return null; } // a half-written last line
+}
+
+// Read in chunks, line by line: the scan outgrew the longest string V8 can make.
+function readRows(file) {
+    var fd = fs.openSync(file, 'r');
+    var buf = Buffer.alloc(1 << 24);
+    var rest = Buffer.alloc(0);
+    var rows = [];
+    var n;
+    try {
+        while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+            var chunk = Buffer.concat([rest, buf.subarray(0, n)]);
+            var start = 0;
+            var nl;
+            while ((nl = chunk.indexOf(10, start)) >= 0) {
+                rows.push(parseRow(chunk.toString('utf8', start, nl)));
+                start = nl + 1;
+            }
+            rest = chunk.subarray(start);
+        }
+    } finally {
+        fs.closeSync(fd);
+    }
+    rows.push(parseRow(rest.toString('utf8')));
+    return rows;
+}
+
+// A verdicts or --list file as a Map appid → its last row, with the same
 // appid check as the scan's rows: a hand-written row is no safer.
 function readVerdicts(file) {
     return lastRows(readRows(file));
@@ -257,7 +357,7 @@ function readVerdicts(file) {
 function main(argv) {
     var file = argv[0];
     if (!file) {
-        console.error('Usage: node scripts/build-presets.js <results.jsonl> [--today YYYY-MM-DD] [--verdicts <file>] [--manual <file>] [--changes <file>]');
+        console.error('Usage: node scripts/build-presets.js <results.jsonl> [--today YYYY-MM-DD] [--verdicts <file>] [--changes <file>] [--list <key>=<file>]... [--dlc-parents <file>]');
         process.exit(1);
     }
     var at = argv.indexOf('--today');
@@ -269,8 +369,6 @@ function main(argv) {
     }
     var vat = argv.indexOf('--verdicts');
     var verdicts = vat >= 0 ? readVerdicts(argv[vat + 1]) : null;
-    var mat = argv.indexOf('--manual');
-    var manual = mat >= 0 ? readVerdicts(argv[mat + 1]) : null;
     var cat = argv.indexOf('--changes');
     var removed = cat >= 0 ? removedAi(readRows(argv[cat + 1])) : null;
     var lists = {};
@@ -283,22 +381,32 @@ function main(argv) {
         }
         lists[m[1]] = readVerdicts(m[2]);
     });
-    var out = buildPresets(readRows(file), today, verdicts, manual, lists, removed);
+    var rows = readRows(file);
+    var out = buildPresets(rows, today, verdicts, lists, removed);
     fs.mkdirSync(path.dirname(OUT), { recursive: true });
     fs.writeFileSync(OUT, JSON.stringify(out) + '\n');
     var counts = Object.keys(out.ai).map(function (k) { return k + ' ' + out.ai[k].length; });
     console.log('AI: ' + counts.join(', '));
     console.log('AI only for translation: ' + out.aikeep.translation.length + ', live AI inside the game: ' + out.aikeep.ingame.length);
     console.log('Disclosure removed, kept in the AI lists: ' + out.airemoved.length);
+    console.log('Demos of AI games, in the AI lists with their game: ' + Object.keys(out.aidemos).length);
     Object.keys(FLAT).concat(Object.keys(lists), out.lesser ? ['lesser'] : []).forEach(function (k, i, all) {
         if (all.indexOf(k) === i) console.log(k + ': ' + out[k].length);
     });
+    Object.keys(out.folders).forEach(function (f) { console.log('Folder ' + f + ': ' + out.folders[f].n + ' games'); });
     console.log('Wrote ' + path.relative(process.cwd(), OUT) + ' (' + fs.statSync(OUT).size + ' bytes)');
+    var pat = argv.indexOf('--dlc-parents');
+    var dlc = buildDlc(rows, pat >= 0 ? JSON.parse(fs.readFileSync(argv[pat + 1], 'utf8')) : null);
+    fs.writeFileSync(DLC_OUT, JSON.stringify(dlc.dlc) + '\n');
+    if (dlc.stale) console.warn('WARNING: ' + dlc.stale + ' games were last read before the scan read DLCs, their DLCs are missing');
+    var ndlc = Object.keys(dlc.dlc).reduce(function (n, g) { return n + dlc.dlc[g].length; }, 0);
+    console.log('Games with DLCs: ' + Object.keys(dlc.dlc).length + ', DLCs: ' + ndlc);
+    console.log('Wrote ' + path.relative(process.cwd(), DLC_OUT) + ' (' + fs.statSync(DLC_OUT).size + ' bytes)');
 }
 
 if (require.main === module) main(process.argv.slice(2));
 
 module.exports = {
     bucketOf: bucketOf, revOf: revOf, textHash: textHash, lastRows: lastRows, removedAi: removedAi,
-    buildPresets: buildPresets, readRows: readRows, readVerdicts: readVerdicts,
+    buildPresets: buildPresets, foldersOf: foldersOf, buildDlc: buildDlc, readRows: readRows, readVerdicts: readVerdicts,
 };

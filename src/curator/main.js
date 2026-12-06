@@ -2,8 +2,8 @@
 (function() {
     'use strict';
 
-    // On a curator page: an "Add to ignore queue" button before the Options gear
-    // in `.nav_right_side > .curator_report`, with its own filter menu. Picking a
+    // On a curator page: an icon button like the Options gear, before it in
+    // `.nav_right_side > .curator_report`, with its own filter menu. Picking a
     // filter stages a job through the EnqueueService, which also resolves its app
     // list; a queued filter's row in the same menu has the cross that removes its
     // job (Pause lives in the queue applet). Draining is the drainer's (curator/drainer.js).
@@ -47,25 +47,13 @@
         return clean(slug.replace(/-/g, ' '));
     }
 
-    function flash(btn, text) {
-        const lbl = btn.querySelector('.ilap-cur-label');
-        lbl.textContent = text;
-        // Disabled, the button lets go of a keyboard focus: it takes it back after.
-        const had = document.activeElement === btn;
-        btn.disabled = true;
-        setTimeout(() => {
-            lbl.textContent = btn.dataset.label;
-            btn.disabled = false;
-            if (had && document.activeElement === document.body) btn.focus();
-        }, 1600);
-    }
-
     const filterKey = (value) => Filters.labelKey(value);
 
     // Message layer over the shared bottom-right push card (src/toast.js): when
     // the message has a "{type}" placeholder, the category name is highlighted
-    // bold in its colour; everything else is plain escaped text.
-    function showToast(msgKey, value, duration) {
+    // bold in its colour; everything else is plain escaped text. `opts` as
+    // showToastHtml's.
+    function showToast(msgKey, value, duration, opts) {
         const tpl = t(msgKey);
         let html;
         if (value != null && tpl.indexOf('{type}') !== -1) {
@@ -78,7 +66,7 @@
         }
         // The markup variant on purpose: `html` above is assembled here, with
         // every interpolated part already escaped.
-        window.ILAP.showToastHtml(html, duration);
+        window.ILAP.showToastHtml(html, duration, opts);
     }
 
     // What a resolve() answered: an empty result drops the job, so the user is
@@ -108,66 +96,37 @@
         service.stage(id, name, value).then((outcome) => {
             if (!outcome) return;
             if (outcome.kind === 'full') { showToast('curator_toast_full', null, 4500); return; }
-            flash(btn, t('curator_added'));
-            showToast('curator_toast_added', outcome.filter);
+            Menu.flash(btn);
+            showToast('curator_toast_added', outcome.filter, null, { queued: { from: btn } });
             // For the frame on the pages of the games it ignores (list-frame.js).
             window.ILAP.Curator.DoneMarks.noteListName(id, name).catch(swallow);
             return service.resolve(id, outcome.jobId, outcome.name, outcome.filter).then((res) => reportResolved(res));
         }).catch(swallow);
     }
 
-    // Build the control (logo + square + label) and place it just before the
-    // Options gear (the first <a> in the report). Returns the wrapper + button.
+    // Build the control and place it just before the Options gear (the first <a>
+    // in the report). Returns the wrapper + button.
     function buildButton(report) {
-        const label = t('curator_add_to_queue');
         const wrap = document.createElement('span');
         wrap.className = 'ilap-curator-ctl';
-        wrap.innerHTML = `
-            <button type="button" id="${BTN_ID}">
-                <img class="ilap-cur-logo" src="${ICON_URL}" alt="">
-                <span class="ilap-cur-div"></span>
-                <span class="ilap-cur-sq" hidden></span>
-                <span class="ilap-cur-label">${esc(label)}</span>
-            </button>`;
+        wrap.innerHTML = Menu.buttonHtml(BTN_ID, ICON_URL, t('curator_add_to_queue'));
 
         const gear = report.querySelector('a');
         if (gear) report.insertBefore(wrap, gear);
         else report.appendChild(wrap);
 
-        const btn = wrap.querySelector('#' + BTN_ID);
-        btn.dataset.label = label;
-        return { wrap, btn };
+        return { wrap, btn: wrap.querySelector('#' + BTN_ID) };
     }
 
-    // The square's tip: the queued filter's name, in a box over the square after
-    // the applet's hover delay. Its text is the square's data-tip (set by the
-    // sync), read on each hover so a change elsewhere shows on the next one.
-    function wireSquareTip(square, signal) {
-        const tip = document.createElement('div');
-        tip.className = 'ilap-cur-tip';
-        tip.setAttribute('role', 'tooltip');
-        document.body.appendChild(tip);
-        square.addEventListener('mouseenter', () => {
-            tip.textContent = square.dataset.tip || '';
-            const r = square.getBoundingClientRect();
-            tip.style.left = r.left + 'px';
-            tip.style.top = (r.top - tip.offsetHeight - 4) + 'px';
-            tip.classList.add('show');
-        }, { signal });
-        square.addEventListener('mouseleave', () => tip.classList.remove('show'), { signal });
-        signal.addEventListener('abort', () => tip.remove(), { once: true });
-    }
-
-    // Reflect already-queued state (button label + the square of what is queued
-    // + the menu's queued and locked rows) now and whenever the queue changes
+    // Reflect already-queued state (the button's name and barber outline, moving
+    // while one of this curator's jobs runs, + the menu's queued and locked rows)
+    // now and whenever the queue or the curator's drain lease changes
     // (here, in the popup applet, in another tab/window, or a job that ran to its
     // end). The re-render also hits an
     // OPEN menu, so a queue change elsewhere swaps this droplist's variant live.
     // Every subscription is bound to `signal`, like the menu's listeners: aborting
     // the injection's controller is the whole unsubscribe, whatever channels this adds.
     function wireStorageSync(btn, menu, renderMenu, signal) {
-        const square = btn.querySelector('.ilap-cur-sq');
-        wireSquareTip(square, signal);
         const Log = window.ILAP.IgnoreLog;
         // Recently-undone window for the soft re-stage warning.
         const WARN_WINDOW_MS = 48 * 3600000;
@@ -182,6 +141,17 @@
             }
             return undoneAt;
         };
+        // This curator's jobs and its live drain lease. The job the lease names
+        // runs, unless paused (popup_queue_rows.js statusOf). A lock with no
+        // jobId is from an older build: the button moves, no row does.
+        let jobs = [];
+        let lock = null;
+        const runningFilter = () => {
+            if (!lock || !jobs.length) return null;
+            if (!lock.jobId) return '';
+            const job = jobs.find(j => j.id === lock.jobId);
+            return job && job.status !== 'paused' && job.status !== 'enumerating' ? job.filter : null;
+        };
         // Aborted = injection removed. The subscriptions go with it; this guard
         // covers a read still in flight at that moment.
         const sync = () => chrome.storage.local.get([Store.QUEUE_KEY], async (res) => {
@@ -190,29 +160,23 @@
             const q = Array.isArray(res[Store.QUEUE_KEY]) ? res[Store.QUEUE_KEY] : [];
             const id = curatorId();
             const types = Filters.coveredTypes(q, id);
-            const queued = new Set(Filters.curatorJobs(q, id).map(j => j.filter));
-            // Not Recommended red, Informational yellow, both the gradient.
-            const cover = Filters.coverFilter(types);
-            square.hidden = !cover;
-            square.setAttribute('style', cover ? Filters.fillStyle(cover) : '');
-            square.dataset.tip = cover ? t(Filters.labelKey(cover)) : '';
-            const text = cover ? t('curator_added_state') : t('curator_add_to_queue');
-            btn.dataset.label = text;
-            if (!btn.disabled) {
-                const lbl = btn.querySelector('.ilap-cur-label');
-                if (lbl) lbl.textContent = text;
-            }
+            jobs = Filters.curatorJobs(q, id);
+            const queued = new Set(jobs.map(j => j.filter));
+            Menu.name(btn, t(jobs.length ? 'curator_added_state' : 'curator_add_to_queue'));
+            Menu.mark(btn, menu, jobs.length > 0, runningFilter());
             const ago = Date.now() - undone;
             renderMenu(queued, types, undone > 0 && ago <= WARN_WINDOW_MS ? ago : 0);
-            // A language switch refits the button, so an open menu is placed again.
+            // A language switch reflows the rows, so an open menu is placed again.
             if (menu.classList.contains('open')) Menu.place(btn, menu);
         });
         sync();
-        // The width depends on the language and the font only, never on the
-        // queue. The first fit can run on the fallback face, before Steam's webfont.
-        const fit = () => { if (!signal.aborted) Menu.fitWidth(btn); };
-        fit();
-        document.fonts.ready.then(fit);
+        const id = curatorId();
+        if (id) {
+            Menu.watchLock(window.ILAP.Curator.Lease.LOCK_PREFIX + id, signal, (l) => {
+                lock = l;
+                Menu.mark(btn, menu, jobs.length > 0, runningFilter());
+            });
+        }
         // Not keyed on the log: the drainer writes it 1-3 times a second mid-drain
         // and each sync re-measures the menu. The warning's input changes when an
         // undo job finishes, which removes the job from the queue and lands here.
@@ -225,12 +189,10 @@
         // A language change re-derives the same things a queue change does
         // (button label + menu option labels), so it rides the same sync.
         window.ILAP.i18n.onLangChange(sync);
-        window.ILAP.i18n.onLangChange(fit);
         // Re-injected on every master flip, so these must not leak.
         signal.addEventListener('abort', () => {
             chrome.storage.onChanged.removeListener(onChanged);
             window.ILAP.i18n.offLangChange(sync);
-            window.ILAP.i18n.offLangChange(fit);
         }, { once: true });
     }
 
@@ -328,7 +290,8 @@
     function boot() {
         const C = window.ILAP.Curator;
         const service = new C.EnqueueService({
-            store: C.Store, cache: C.Cache, enumerator: C.Enumerator, filters: Filters, maxJobs: C.Store.MAX_JOBS
+            store: C.Store, cache: C.Cache, enumerator: C.Enumerator, filters: Filters, dlc: window.ILAP.Dlc,
+            maxJobs: C.Store.MAX_JOBS
         });
 
         // Any store page takes over a job a closed tab left without its list.

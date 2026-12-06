@@ -1,6 +1,6 @@
 Lọc trò chơi AI trên cửa hàng Steam, và phớt lờ trò chơi chỉ bằng một cử chỉ chuột hoặc cả danh sách cùng lúc.
 
-Steam Ignore Like a Pro là tiện ích mở rộng miễn phí, mã nguồn mở, giúp Steam tiện hơn và tôn trọng quyền riêng tư của bạn. Tab AI đánh dấu, làm mờ hoặc phớt lờ trò chơi làm bằng AI trên mọi trang của cửa hàng. Tiện ích đưa nút "Phớt lờ" của Steam lên ảnh bìa của mọi trò chơi trong cửa hàng, nên bạn không còn phải mở trang trò chơi chỉ để bấm "Phớt lờ" một lần. Mọi thứ hoạt động y hệt như trên Steam, vì tiện ích dùng chính tính năng phớt lờ của Steam.
+Steam Ignore Like a Pro là tiện ích mở rộng miễn phí, mã nguồn mở, giúp việc phớt lờ trò chơi trên Steam dễ chịu hơn, giúp bạn khám phá và tìm trò chơi mới trong cửa hàng thuận tiện hơn, đồng thời tôn trọng quyền riêng tư của bạn. Tiện ích bổ sung nhiều tính năng phớt lờ tiện lợi và hàng loạt, đưa đầy đủ chức năng của nút "Phớt lờ" Steam lên mọi trò chơi trong cửa hàng, kèm khả năng phớt lờ chỉ bằng một cú vuốt. Ở tab AI, bạn có thể cài đặt tự động đánh dấu hoặc tự động phớt lờ trò chơi AI trên mọi trang của cửa hàng. Mọi thứ hoạt động y hệt như trên Steam, vì tiện ích dùng chính tính năng phớt lờ của Steam.
 
 CÁCH DÙNG:
 1. Mở bất kỳ trang nào trên cửa hàng Steam.
@@ -12,42 +12,45 @@ CÁCH LỌC TRÒ CHƠI AI:
 1. Mở bảng của tiện ích và tab AI.
 2. Chọn mức lọc "Cao" rồi bấm nút lưu bên cạnh thanh trượt.
 3. Mở bất kỳ trang Steam nào có nhiều ảnh bìa trò chơi rồi cuộn. Ngay khi một trò chơi AI hiện ra trong tầm nhìn, bạn sẽ thấy một hiệu ứng và trò chơi được thêm vào danh sách phớt lờ của bạn.
-4. Nếu muốn, bạn có thể tắt hiệu ứng hoặc chọn mức chỉ đánh dấu trò chơi AI mà không thêm chúng vào danh sách phớt lờ.
+4. Nếu muốn, bạn có thể tắt hiệu ứng hoặc chọn mức chỉ đánh dấu trò chơi AI mà không thêm chúng vào danh sách phớt lờ. Mức "Tối đa" còn phớt lờ cả trò chơi trong mọi danh sách AI có sẵn.
 
 TÍNH NĂNG:
-▪ Miễn phí, riêng tư và mã nguồn mở - tiện ích nhẹ, không dùng framework, không theo dõi, không thu thập dữ liệu sử dụng. Tiện ích làm việc trong phiên của trình duyệt bạn và không chuyển nó đi đâu khác.
+▪ Miễn phí, riêng tư và mã nguồn mở - tiện ích nhẹ, không dùng framework, không theo dõi, không thu thập dữ liệu sử dụng. Tiện ích làm việc trong phiên của trình duyệt bạn và không gửi phiên đó hay dữ liệu của bạn đi đâu cả.
 ▪ Phớt lờ bằng một cử chỉ - Giữ chuột phải và vuốt sang phải để phớt lờ trò chơi ở bất kỳ đâu có ảnh bìa của nó.
 ▪ Phớt lờ kèm dấu "Đã chơi" - Vuốt sang trái để phớt lờ ngay, kèm luôn dấu này, một trò chơi bạn đã chơi trên nền tảng khác, thay vì mở trang của nó rồi bấm "Phớt lờ" -> "Đã chơi trên nền tảng khác".
-▪ Bộ lọc trò chơi AI - Tiện ích có thể đánh dấu trò chơi làm bằng AI ngay trên ảnh bìa, hoặc tự động thêm chúng vào danh sách phớt lờ của tài khoản bạn.
-▪ Danh sách phớt lờ có sẵn - Phớt lờ cùng lúc mọi trò chơi có nội dung AI, Denuvo, truy cập kernel, điều khoản EULA xâm phạm, trò chơi tệ khét tiếng và hơn thế nữa, tùy bạn chọn. Các danh sách được dựng sẵn từ trước và đi kèm tiện ích. Trò chơi trong thư viện và danh sách ước của bạn được bỏ qua.
+▪ Bộ lọc trò chơi AI - Tiện ích có thể đánh dấu trò chơi làm bằng AI ngay trên ảnh bìa, hoặc tự động thêm chúng vào danh sách phớt lờ của tài khoản bạn. Ở mức "Tối đa", tiện ích còn thêm cả mọi danh sách AI có sẵn. Bản demo của trò chơi AI cũng được tính là trò chơi AI. Các công tắc trên tab AI cho phép giữ lại trò chơi chỉ dùng AI để dịch hoặc dùng AI ngay trong trò chơi, cùng những trò chơi mà nhà phát triển đã gỡ Công bố về nội dung tạo bởi AI.
+▪ Bộ lọc nhãn - Chọn nhãn Steam trên tab Nhãn, và khi bạn duyệt cửa hàng, tiện ích sẽ đánh dấu những trò chơi có nhãn đó trên các trang cửa hàng, làm mờ ảnh bìa hoặc thêm chúng vào danh sách phớt lờ của bạn.
+▪ Danh sách phớt lờ có sẵn - Phớt lờ cùng lúc mọi trò chơi có nội dung AI, Denuvo, truy cập kernel, điều khoản EULA xâm phạm, trò chơi tệ khét tiếng, trò chơi quá đắt và hơn thế nữa, tùy bạn chọn. Các danh sách được dựng sẵn từ trước, đi kèm tiện ích và xếp vào các thư mục. Trò chơi trong thư viện và danh sách ước của bạn được bỏ qua.
+▪ Tự động cập nhật danh sách - Bật tự động cập nhật cho một danh sách, và danh sách đó sẽ tự chạy sau mỗi lần tiện ích cập nhật và thay đổi danh sách này. Mỗi lần chạy, danh sách bỏ phớt lờ những trò chơi đã rời khỏi nó trong bản cập nhật.
 ▪ Phớt lờ hàng loạt theo danh sách của thẩm định viên - Phớt lờ danh sách của các thẩm định viên Steam ngay trên trang của họ. Chọn một thẩm định viên chuyên đánh dấu những trò chơi bạn không thích, và tiện ích sẽ phớt lờ cả danh sách.
+▪ DLC đi theo trò chơi - Có thể tự động phớt lờ trò chơi cùng các DLC của nó. Ngoài ra, trên trang DLC hoặc trang bộ xuất hiện nút "Thêm vào hàng chờ tác vụ phớt lờ", giúp phớt lờ mọi DLC của trò chơi hoặc cả bộ.
 ▪ Phớt lờ nhà sáng tạo - Phớt lờ nhà phát triển hoặc nhà phát hành chỉ với một lần bấm nút ngay cạnh liên kết của họ trên trang trò chơi.
-▪ Phớt lờ trong Hàng khám phá (Discovery Queue) - Mở Hàng khám phá trên trang của một thẻ, thể loại hay danh mục, và tiện ích sẽ phớt lờ mọi trò chơi trong hàng hoặc chỉ những trò bị đánh giá kém.
 ▪ Trợ lý Hàng khám phá cổ điển - Trong lúc bạn xem Hàng khám phá hằng ngày của Steam, tiện ích tự động phớt lờ trò chơi theo điều kiện của bạn (ví dụ, đánh giá kém), hoặc phớt lờ rồi chuyển hàng sang trò tiếp theo ngay.
+▪ Phớt lờ trong Hàng khám phá (Discovery Queue) - Mở Hàng khám phá trên trang của một nhãn, thể loại hay danh mục, và tiện ích sẽ phớt lờ mọi trò chơi trong hàng hoặc chỉ những trò bị đánh giá kém.
 ▪ Hủy phớt lờ - Bạn có thể hủy phớt lờ một trò chơi hoặc một nhà sáng tạo bất cứ lúc nào ngay trên ảnh bìa trò chơi hoặc cạnh liên kết của nhà sáng tạo, còn các lần phớt lờ gần đây thì hủy theo danh sách trong một menu hoàn tác riêng bằng cách thêm một tác vụ hoàn tác.
-▪ Tùy chỉnh linh hoạt - Bạn có thể tùy chỉnh tiện ích khá rộng, đổi phím tắt, bật hoặc tắt riêng từng mô-đun và chế độ phớt lờ, dời giao diện tiện ích trên trang và nhiều thứ khác.
+▪ Tùy chỉnh linh hoạt - Bạn có thể tùy chỉnh tiện ích khá rộng, đổi phím tắt, bật hoặc tắt riêng từng mô-đun và chế độ phớt lờ, hiện vệt cử chỉ phát sáng, dời giao diện tiện ích trên trang và nhiều thứ khác.
 ▪ 24 ngôn ngữ giao diện - Đổi được ngay lập tức, không phụ thuộc ngôn ngữ của Steam.
 
 H: Vì sao nên dùng tiện ích này thay cho tính năng phớt lờ có sẵn của Steam?
 Đ: Nút "Phớt lờ" có sẵn của Steam không có ở nhiều trang và tiện ích con của Steam, còn ở nơi có thì phớt lờ cũng tốn vài cú bấm (rê chuột lên ảnh bìa trò chơi -> bấm ▪▪▪ -> bấm "Phớt lờ"). Menu đó cũng không có tùy chọn "Đã chơi trên nền tảng khác". Ngoài ra, Steam không thể phớt lờ cả một danh sách trò chơi cùng lúc. Tiện ích cho bạn phớt lờ bằng một cử chỉ trên mọi trang và tiện ích con của Steam, cùng với phớt lờ hàng loạt theo danh sách có sẵn và tự động hóa việc phớt lờ.
 
 H: Làm sao để phớt lờ nhiều trò chơi cùng lúc trên Steam?
-Đ: Bản thân Steam chỉ phớt lờ từng trò một. Với tiện ích này, bạn có thể, ví dụ, thêm một danh sách có sẵn vào hàng chờ tác vụ phớt lờ (trò chơi có nội dung AI, Denuvo, truy cập kernel, điều khoản EULA xâm phạm, trò chơi tệ khét tiếng và hơn thế nữa), thêm vào đó cả danh sách của một thẩm định viên, phớt lờ cả một bộ bằng một cử chỉ, phớt lờ một nhà sáng tạo, bật mức lọc AI Cao, chạy trợ lý Hàng khám phá cho một thẻ hay thể loại, hoặc đơn giản là vuốt nhanh qua ảnh bìa những trò chơi bạn không muốn thấy trong cửa hàng.
+Đ: Bản thân Steam chỉ phớt lờ từng trò một. Với tiện ích này, bạn có thể, ví dụ, thêm một danh sách có sẵn (trò chơi có nội dung AI, Denuvo, truy cập kernel, điều khoản EULA xâm phạm, trò chơi tệ khét tiếng và hơn thế nữa) hoặc cả danh sách của một thẩm định viên vào hàng chờ tác vụ phớt lờ, phớt lờ cả một bộ bằng một cử chỉ, phớt lờ mọi DLC của một trò chơi ngay từ trang DLC, phớt lờ một nhà sáng tạo, bật mức "Cao" của bộ lọc AI hoặc bộ lọc nhãn, chạy Trợ lý Hàng khám phá trên trang của một nhãn hoặc thể loại, hoặc đơn giản là vuốt bỏ ảnh bìa những trò chơi không mong muốn khi duyệt cửa hàng.
 
 H: Dùng tiện ích này có đúng quy định của Steam không?
-Đ: Có, nếu là phớt lờ hoặc hủy phớt lờ bằng cử chỉ, nút bấm hay phím tắt. Mỗi thao tác chỉ chạy một lần cho mỗi hành động của bạn, giống như bấm nút "Phớt lờ" của Steam. Trợ lý Hàng khám phá, mức lọc AI Cao, hàng chờ tác vụ phớt lờ (danh sách của thẩm định viên, danh sách có sẵn và bộ) và hủy phớt lờ hàng loạt được xem là tự động hóa. Mục 4.C của Thỏa thuận người đăng ký Steam (Steam Subscriber Agreement) cấm tương tác với Steam mà không do con người điều khiển, bao gồm việc nhận phần thưởng hoặc tiến trình mà không có hành động thật của người dùng, vì vậy hãy tự cân nhắc khi dùng các tính năng tự động hóa và ý thức được rủi ro. Tiện ích không nhận phần thưởng đợt giảm giá thay bạn và không được làm ra cho việc đó. Tiện ích còn có cơ chế bảo vệ tích hợp để điều nhịp các yêu cầu gửi tới Steam, mỗi lần một yêu cầu. Dù vậy, quyết định cuối cùng vẫn thuộc về Valve, cũng như quan điểm và biện pháp của công ty đối với tiện ích này và mọi tiện ích tự động hóa Steam khác.
+Đ: Có, nếu là phớt lờ hoặc hủy phớt lờ bằng cử chỉ, nút bấm hay phím tắt. Mỗi thao tác chỉ chạy một lần cho mỗi hành động của bạn, giống như bấm nút "Phớt lờ" của Steam. Trợ lý Hàng khám phá, các mức lọc AI Cao và Tối đa, mức lọc nhãn Cao, hàng chờ tác vụ phớt lờ (danh sách của thẩm định viên, danh sách có sẵn kèm tự động cập nhật, bộ và DLC) và hủy phớt lờ hàng loạt được xem là tự động hóa. Mục 4.C của Thỏa thuận người đăng ký Steam (Steam Subscriber Agreement) cấm tương tác với Steam mà không do con người điều khiển, bao gồm việc nhận phần thưởng hoặc tiến trình mà không có hành động thật của người dùng, vì vậy hãy tự cân nhắc khi dùng các tính năng tự động hóa và ý thức được rủi ro. Tiện ích không nhận phần thưởng đợt giảm giá thay bạn và không được làm ra cho việc đó. Tiện ích còn có cơ chế bảo vệ tích hợp để điều nhịp các yêu cầu gửi tới Steam, mỗi lần một yêu cầu. Dù vậy, quyết định cuối cùng vẫn thuộc về Valve, cũng như quan điểm và biện pháp của công ty đối với tiện ích này và mọi tiện ích tự động hóa Steam khác.
 
 H: Tôi có hủy phớt lờ được không?
-Đ: Được, bất cứ lúc nào. Nút phớt lờ trên trang trò chơi vẫn hoạt động bình thường cùng tiện ích. Bạn cũng có thể vẽ một vòng tròn hoặc hình zigzag lên ảnh bìa trò chơi, hoặc bấm vào huy hiệu IGNORED trên đó, để hủy một lần phớt lờ. Hoặc mở cửa sổ bật lên của tiện ích, bấm nút hoàn tác (↩️) rồi chọn những lần phớt lờ gần đây cần hủy, N trò chơi gần nhất hoặc mọi thứ trong N giờ hay N ngày qua. Các nhà sáng tạo đã bị phớt lờ có thể được khôi phục ngay tại đó, ở tab "Nhà sáng tạo".
+Đ: Được, bất cứ lúc nào. Nút phớt lờ trên trang trò chơi vẫn hoạt động bình thường cùng tiện ích. Bạn cũng có thể vẽ một vòng tròn hoặc hình zigzag lên ảnh bìa trò chơi, hoặc bấm vào huy hiệu IGNORED trên đó, để hủy một lần phớt lờ. Hoặc mở cửa sổ bật lên của tiện ích, bấm nút hoàn tác (↩️) rồi chọn những lần phớt lờ gần đây cần hủy, N trò chơi gần nhất hoặc mọi thứ trong N giờ hay ngày qua. Nhà sáng tạo đã bị phớt lờ cũng được khôi phục tại cùng chỗ, trong tab "Nhà sáng tạo".
 
 H: Tiện ích có chạy được nếu Steam của tôi không dùng tiếng Anh không?
 Đ: Có. Tiện ích không phụ thuộc vào ngôn ngữ. Tiện ích hoạt động với mọi cài đặt ngôn ngữ trong tài khoản Steam của bạn.
 
 H: Tiện ích có chạy trên macOS và Linux không?
-Đ: Có. Trên macOS và Linux, menu chuột phải mở ra ngay khi nhấn nút phải, nên tiện ích giữ menu đó lại khi bạn bấm vào ảnh bìa trò chơi nếu phớt lờ hoặc hủy phớt lờ được gán cho cử chỉ. Bạn cũng có thể gán phớt lờ cho phím khác (ví dụ Shift + chuột trái) trong CÀI ĐẶT -> Phớt lờ thủ công.
+Đ: Có. Trên macOS và Linux, menu chuột phải mở ra ngay khi nhấn nút phải, nên tiện ích giữ menu đó lại khi bạn bấm vào ảnh bìa trò chơi nếu phớt lờ hoặc hủy phớt lờ được gán cho cử chỉ. Bạn cũng có thể gán phớt lờ cho phím khác (ví dụ Shift + chuột trái) trong phần cài đặt sau nút bánh răng, mục Phớt lờ thủ công.
 
 H: Tôi có phớt lờ được một bộ hay một nhóm gồm nhiều trò chơi không?
-Đ: Được. Vuốt trên ảnh bìa của bộ, rồi vuốt thêm một lần nữa để xác nhận. Mọi trò chơi và DLC trong bộ sẽ vào hàng chờ tác vụ phớt lờ và được phớt lờ theo nhịp bình thường. Trò chơi trong thư viện và danh sách ước của bạn sẽ được bỏ qua.
+Đ: Được. Vuốt trên ảnh bìa của bộ, rồi vuốt thêm một lần nữa để xác nhận. Hoặc mở trang của bộ và bấm "Thêm vào hàng chờ tác vụ phớt lờ". Mọi trò chơi và DLC trong bộ sẽ vào hàng chờ tác vụ phớt lờ và được phớt lờ theo nhịp bình thường. Trò chơi trong thư viện và danh sách ước của bạn sẽ được bỏ qua.
 
 QUYỀN RIÊNG TƯ VÀ AN TOÀN:
 ▪ Hoạt động thông qua chính Steam, bằng cách bấm các nút của Steam hoặc gửi đúng những yêu cầu mà Steam gửi.

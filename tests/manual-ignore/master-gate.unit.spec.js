@@ -41,7 +41,7 @@ function build(sandbox, IgnoreManager, {
     const mgr = new IgnoreManager({
         badgeRenderer,
         containerStrategies: { findContainer: () => null },
-        nameExtractor: { get: async () => 'Portal 2' },
+        nameExtractor: { get: async () => 'Portal 2', peek: () => 'Portal 2' },
         badgeMarks: new MI.BadgeMarks(sessionState),
         tintMarks: new MI.TintMarks(badgeRenderer),
         bundleMarks: new MI.BundleMarks(badgeRenderer),
@@ -172,6 +172,7 @@ test.describe('ManualIgnore — IgnoreManager contract (unit)', () => {
             ['badgeRenderer', { render: () => {}, unrender: () => {} }],   // no syncPending/syncMasks
             ['containerStrategies', {}],
             ['nameExtractor', null],
+            ['nameExtractor', { get: async () => '' }],   // no peek
             ['badgeMarks', { has: () => false }],
             ['tintMarks', undefined],
             ['bundleMarks', { has: () => false, set: () => {} }],
@@ -182,6 +183,24 @@ test.describe('ManualIgnore — IgnoreManager contract (unit)', () => {
             const deps = Object.assign(valid(), { [name]: broken });
             expect(() => new IgnoreManager(deps), name).toThrow(new RegExp('deps\\.' + name));
         }
+    });
+
+    test('declines a swipe on a game badged or on its way, which then draws no trail', async () => {
+        const { IgnoreManager, sandbox } = loadIgnoreManager();
+        let release;
+        const gate = new Promise((r) => { release = r; });
+        const { mgr, link } = build(sandbox, IgnoreManager, {
+            enabled: { value: true }, enqueue: async () => { await gate; return { kind: 'added' }; },
+        });
+        const intent = { appid: '620', reason: 0, linkElement: link };
+        expect(mgr.declines(intent)).toBe(false);
+        const first = mgr.processIgnoreRequest(intent);
+        await new Promise(r => setTimeout(r, 0));
+        expect(mgr.declines(intent)).toBe(true);
+        release();
+        await first;
+        expect(mgr.declines(intent)).toBe(true);
+        expect(mgr.declines({ appid: '440', reason: 0, linkElement: link })).toBe(false);
     });
 
     test('two fast swipes on one capsule cost one enqueue, not two', async () => {
@@ -508,18 +527,19 @@ test.describe('ManualIgnore — finished bundles (unit)', () => {
         const { IgnoreManager, sandbox } = loadIgnoreManager();
         const enabled = { value: true };
         const { mgr, rendered } = build(sandbox, IgnoreManager, { enabled, enqueue: async () => ({ kind: 'added' }) });
-        const links = ['/bundle/232/Valve/', '/sub/7/?snr=1', '/bundle/8/', '/subscriptions/'].map(href => ({ getAttribute: () => href, querySelector: () => ({}) }));
+        const links = ['/bundle/232/Valve/', '/sub/7/?snr=1', '/bundle/8/', '/subscriptions/'].map(href => ({ getAttribute: () => href, querySelector: () => ({}), closest: () => null }));
         // A text link to a marked bundle: no art, no badge.
         links.push({ getAttribute: () => '/sub/7/', querySelector: () => null });
         sandbox.document.querySelectorAll = (sel) => (sel.includes('/bundle/') ? links : []);
         const unrendered = [];
         mgr.renderer.unrender = (key) => unrendered.push(key);
 
-        mgr.setBundleMarks(['bundle_232', 'sub_7', 'junk"]']);
+        const mark = { ts: 1 };
+        mgr.setBundleMarks({ bundle_232: mark, sub_7: mark, 'junk"]': mark });
         expect(rendered).toEqual(['bundle_232', 'sub_7']);
         expect(mgr.isBundleMarked('sub_7')).toBe(true);
 
-        mgr.setBundleMarks(['sub_7']);
+        mgr.setBundleMarks({ sub_7: mark });
         expect(unrendered).toEqual(['bundle_232']);
 
         enabled.value = false;
@@ -528,5 +548,35 @@ test.describe('ManualIgnore — finished bundles (unit)', () => {
         expect(rendered).toEqual([]);
         mgr.hideBadges();
         expect(unrendered).toEqual(['bundle_232', 'sub_7']);
+    });
+
+    test('the ignored games of a finished bundle are badged on their links, their badge un-ignores, and a mark that goes takes them', async () => {
+        const { IgnoreManager, sandbox } = loadIgnoreManager();
+        const { mgr, calls, link } = build(sandbox, IgnoreManager, { enabled: { value: true }, enqueue: async () => ({ kind: 'added' }) });
+        const unrendered = [];
+        mgr.renderer.unrender = (key) => unrendered.push(key);
+
+        mgr.setBundleMarks({ bundle_1: { appids: ['620', '700'], ignored: { 620: 2 } } });
+        expect(calls.renders).toEqual([['620', false]]);
+        // The same swipe as the bundle's is no news: no trail, nothing queued.
+        expect(mgr.declines({ appid: '620', reason: 2 })).toBe(true);
+        expect(mgr.declines({ appid: '620', reason: 0, linkElement: link })).toBe(false);
+
+        expect(await mgr.processUnignoreRequest({ appid: '620' })).toBe(true);
+        expect(calls.enqueueUndo).toBe(1);
+        expect(calls.spared).toEqual(['620']);
+
+        // The rollback landed: the mark went, the badge with it.
+        mgr.setBundleMarks({});
+        expect(unrendered).toEqual(['bundle_1', '620']);
+        expect(mgr.pending.size).toBe(0);
+    });
+
+    test('a game of a bundle that Steam greys on the page gets no badge of ours', () => {
+        const { IgnoreManager, sandbox } = loadIgnoreManager();
+        const { mgr, link, calls } = build(sandbox, IgnoreManager, { enabled: { value: true }, enqueue: async () => ({ kind: 'added' }) });
+        link.closest = () => ({});
+        mgr.setBundleMarks({ bundle_1: { ignored: { 620: 0 } } });
+        expect(calls.renders).toEqual([]);
     });
 });

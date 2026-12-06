@@ -328,11 +328,11 @@ test.describe('Popup — ignore queue', () => {
         await page.locator('#lists-btn').click();
         await expect(page.locator('#lists-drawer')).not.toHaveClass(/open/);
 
-        await page.locator('#tab-settings').click();
-        await expect(page.locator('#settings-placeholder')).toBeVisible();
+        await page.locator('#tab-ai').click();
+        await expect(page.locator('#tab-ai')).toHaveAttribute('aria-selected', 'true');
         await page.locator('#queue-btn').click();
         await expect(page.locator('#queue-drawer')).toHaveClass(/open/);
-        await expect(page.locator('#tab-settings')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#tab-ai')).toHaveAttribute('aria-selected', 'true');
         await page.locator('#queue-btn').click();
         await expect(page.locator('#queue-drawer')).not.toHaveClass(/open/);
     });
@@ -666,7 +666,7 @@ test.describe('Popup — ignore queue', () => {
         await setExtensionStorage(context, Object.assign({ ilap_curator_queue: [running] }, liveLease(running)));
         await expect(btn).toHaveClass(/has-running/);
         await expect.poll(() => page.locator('.queue-ring-fill').evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(72, 255, 0)');
-        expect(await page.locator('.queue-barber').evaluate(el => getComputedStyle(el).animationName)).toBe('ilap-queue-barber');
+        expect(await page.locator('.queue-barber').evaluate(el => getComputedStyle(el, '::before').animationName)).toBe('ilap-queue-barber');
         await expect.poll(() => page.locator('.queue-barber').evaluate(el => getComputedStyle(el).opacity)).toBe('1');
 
         // A paused job is never shown running, even with a live lease.
@@ -695,6 +695,38 @@ test.describe('Popup — ignore queue', () => {
         await expect(chip).toHaveText('2');
         await expect.poll(() => chip.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
         await expect.poll(() => dot('opacity')).toBe('0');
+    });
+
+    // ui/icon-spin.js shows the turn one whole frame at a time. A strip slid
+    // under the img put every other frame half a device pixel lower at a 125%
+    // screen scale, and the die shook.
+    test('The icon turns frame by frame while a job waits, and the still icon comes back once all pause', async ({ page, context }) => {
+        const job = makeJob();
+        await seedQueue(context, [job]);
+        await openPopup(page, context);
+        const icon = page.locator('#ilap-header-icon');
+        const shown = () => icon.evaluate(el => ({ src: el.getAttribute('src'), w: el.naturalWidth, h: el.naturalHeight, fit: el.style.objectFit }));
+
+        await expect.poll(async () => (await shown()).src).toMatch(/^data:image\/png/);
+        const first = await shown();
+        expect(first).toMatchObject({ w: 96, h: 96, fit: '' });
+        await expect.poll(async () => (await shown()).src).not.toBe(first.src);
+        expect(await shown()).toMatchObject({ w: 96, h: 96 });
+
+        // The turn under way ends first (6 s a turn).
+        await seedQueue(context, [Object.assign({}, job, { status: 'paused' })]);
+        await expect.poll(async () => (await shown()).src, { timeout: 8000 }).toMatch(/icon128\.png$/);
+    });
+
+    test('The icon stays still while the background drain is halted, and turns once the halt clears', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_curator_queue: [makeJob()], ilap_sw_halt: true });
+        await openPopup(page, context);
+        const icon = page.locator('#ilap-header-icon');
+        await page.waitForTimeout(1500);
+        await expect(icon).toHaveAttribute('src', /icon128\.png$/);
+
+        await setExtensionStorage(context, { ilap_sw_halt: false });
+        await expect.poll(() => icon.getAttribute('src')).toMatch(/^data:image\/png/);
     });
 
     test('The mini bar is lime while running (live lease) and while pending, yellow when paused, on a pale track', async ({ page, context }) => {
@@ -963,8 +995,17 @@ test.describe('Popup — ignore queue', () => {
         // A running job's strip has the moving sheen and its relief (lit top
         // edge, shaded bottom), as in 1.3.5.
         await expect(row).toHaveClass(/\brunning\b/);
-        expect(await row.evaluate(el => getComputedStyle(el).animationName)).toBe('ilap-job-sheen');
+        const sheen = row.locator('.queue-job-sheen');
+        expect(await sheen.evaluate(el => getComputedStyle(el, '::before').animationName)).toBe('ilap-job-sheen');
         expect(await row.evaluate(el => getComputedStyle(el).boxShadow)).toContain('inset');
+        // The sweep moves a layer of its own by transform: a background-position
+        // sweep repainted the strip every frame.
+        expect(await sheen.evaluate(el => el.getAnimations({ subtree: true })
+            .flatMap(a => a.effect.getKeyframes()).flatMap(k => Object.keys(k))
+            .filter(p => !['offset', 'computedOffset', 'easing', 'composite'].includes(p)))).toEqual(['transform', 'transform']);
+        // The strip makes no stacking context, so its tooltips rise over the next strip.
+        expect(await row.evaluate(el => { const cs = getComputedStyle(el); return [cs.zIndex, cs.isolation, cs.transform]; }))
+            .toEqual(['auto', 'auto', 'none']);
 
         await row.locator('[data-act="remove"]').click();
         expect((await readQueue(context)).map(j => j.curatorName)).toEqual(['Running']);
@@ -981,7 +1022,7 @@ test.describe('Popup — ignore queue', () => {
         const row = (job) => page.locator(`.queue-job[data-job-id="${job.id}"]`);
         const tip = row(running).locator('.queue-skip-tip');
         // Only the running strip sweeps, the one waiting its turn is still.
-        expect(await row(pending).evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+        expect(await row(pending).locator('.queue-job-sheen').evaluate(el => getComputedStyle(el).display)).toBe('none');
         const delay = await row(running).evaluate(el => { window.__strip = el; return el.style.animationDelay; });
         expect(delay).toMatch(/^-\d+ms$/);
         // A tick re-renders the list. The strip stays the same node with the
@@ -990,8 +1031,64 @@ test.describe('Popup — ignore queue', () => {
         await expect(tip).toContainText('3 skipped — already in your library');
         expect(await row(running).evaluate(el => el === window.__strip && el.style.animationDelay)).toBe(delay);
 
+        // The sheen's layer takes the strip's delay.
+        expect(await row(running).locator('.queue-job-sheen').evaluate(el => getComputedStyle(el, '::before').animationDelay))
+            .toBe((parseInt(delay, 10) / 1000) + 's');
+
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        expect(await row(running).evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+        expect(await row(running).locator('.queue-job-sheen').evaluate(el => getComputedStyle(el, '::before').animationName)).toBe('none');
+    });
+
+    test('Hover fills Pause yellow, Play green and Remove red, a Max job\'s too', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_ai_level: 4 });
+        await seedQueue(context, [
+            makeJob({ id: 'job_preset_ai_2026_1', type: 'preset', curatorId: 'preset_ai_2026', presetKey: 'ai_2026', curatorName: '', status: 'pending', byMax: true }),
+            makeJob({ curatorName: 'Goes', status: 'pending' }),
+            makeJob({ curatorName: 'Waits', status: 'paused' }),
+        ]);
+        await openPopup(page, context);
+        await openApplet(page);
+        // Polled: the fill eases in.
+        const fill = async (row, act, color) => {
+            const btn = page.locator(`[data-act="${act}"][aria-label$=": ${row}"]`);
+            await btn.hover();
+            await expect.poll(() => btn.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(color);
+        };
+        const YELLOW = 'rgb(247, 181, 0)';
+        await fill('AI games 2026', 'pause', YELLOW);
+        await fill('Goes', 'pause', YELLOW);
+        await fill('Waits', 'pause', 'rgb(72, 255, 0)');
+        await fill('Goes', 'remove', 'rgb(238, 28, 37)');
+    });
+
+    test('Remove on a job the Max AI level queued is locked: a click asks nothing and removes nothing', async ({ page, context }) => {
+        // At Max: below it, the popup's boot drops the job (AiMax.feedOnce).
+        await setExtensionStorage(context, { ilap_ai_level: 4 });
+        await seedQueue(context, [makeJob({ id: 'job_preset_ai_2026_1', type: 'preset', curatorId: 'preset_ai_2026', presetKey: 'ai_2026', curatorName: '', status: 'paused', byMax: true })]);
+        await openPopup(page, context);
+        await openApplet(page);
+        const del = page.locator('.queue-job').first().locator('[data-act="remove"]');
+        await expect(del).toHaveAttribute('aria-disabled', 'true');
+        // The panel's own tip, whole in the window: no browser title, no fill.
+        await expect(del).not.toHaveAttribute('title', /./);
+        await del.hover({ force: true });
+        const tip = page.locator('.queue-lock-tip');
+        await expect(tip).toBeVisible();
+        await expect(tip).toHaveText(/^Queued by the Max AI filter level\. To remove this task/);
+        await expect.poll(() => tip.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+        const box = await tip.boundingBox();
+        const vp = page.viewportSize();
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+        expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+        expect(await del.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+        await page.mouse.move(0, 0);
+        await expect(tip).toBeHidden();
+        // Forced: Playwright waits on an aria-disabled button.
+        await del.click({ force: true });
+        await page.waitForTimeout(300);
+        await expect(page.locator('[data-act="confirm"]')).toHaveCount(0);
+        expect((await readQueue(context)).map(j => j.id)).toEqual(['job_preset_ai_2026_1']);
     });
 
     test('Remove asks first: ✓ in Pause\'s place removes, ✕ in Remove\'s place keeps the job', async ({ page, context }) => {

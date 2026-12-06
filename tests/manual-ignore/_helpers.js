@@ -18,6 +18,9 @@
 const { popupUrl, getExtensionStorage } = require('../_extension.js');
 const { interceptIgnoreApi, routeUserdata, routeLoginProbe } = require('../_steam-routes.js');
 const { AUTH_FILE } = require('../_fixtures.js');
+// Games with DLCs, which a red swipe sends along (src/dlc.js). pickRows leaves
+// them, so a swipe here posts its game alone and the specs' call counts hold.
+const HAS_DLC = new Set(Object.keys(require('../../data/dlc.json')));
 const { tagUrl } = require('../_tags.js');   // random tag page per navigation
 
 const SEL = {
@@ -77,19 +80,21 @@ async function miUndoJob(context) { return queueJob(context, 'miundo'); }
 // handled menu at all — it read fired=0 and asserted nothing. The verdict is read
 // after the dispatch, once every listener has run; the canceled flag is shared
 // across worlds, so the main world reads what the isolated world decided. Read it
-// after a short wait, not in the same tick as the click.
+// after a short wait, not in the same tick as the click. `atPress` counts menus that
+// arrived with the right button still held (Linux and macOS order).
 async function installContextMenuSpy(page) {
     await page.evaluate(() => {
-        window.__ctxMenu = { fired: 0, prevented: 0 };
+        window.__ctxMenu = { fired: 0, prevented: 0, atPress: 0 };
         window.addEventListener('contextmenu', (e) => {
             window.__ctxMenu.fired += 1;
+            if (e.buttons & 2) window.__ctxMenu.atPress += 1;
             setTimeout(() => { if (e.defaultPrevented) window.__ctxMenu.prevented += 1; });
         }, true);
     });
 }
 
 async function readContextMenuSpy(page) {
-    return page.evaluate(() => window.__ctxMenu || { fired: 0, prevented: 0 });
+    return page.evaluate(() => window.__ctxMenu || { fired: 0, prevented: 0, atPress: 0 });
 }
 
 // Where a gesture presses: 30 px in from the target's top-left corner, so even a
@@ -235,12 +240,12 @@ async function pickRows(page, n, rowSelector = SEARCH_ROW, limit = 12) {
         const link = all.nth(i);
         const href = await link.getAttribute('href');
         const m = href && href.match(/\/app\/(\d+)/);
-        if (!m || picked.some(p => p.appid === m[1]) || await isSteamIgnored(link, m[1])) continue;
+        if (!m || HAS_DLC.has(m[1]) || picked.some(p => p.appid === m[1]) || await isSteamIgnored(link, m[1])) continue;
         if (!(await link.boundingBox())) continue;
         picked.push({ link, appid: m[1], href });
     }
     if (picked.length < n) {
-        throw new Error(`pickRows: ${picked.length} of ${n} reachable rows in the first ${count} — the rest are already ignored, hidden, or have no /app/ link`);
+        throw new Error(`pickRows: ${picked.length} of ${n} reachable rows in the first ${count} — the rest are already ignored, hidden, have DLCs, or have no /app/ link`);
     }
     return picked;
 }
@@ -284,13 +289,19 @@ async function pickSteamGreyedRow(page, context, tries = 6) {
     const ignored = await page.evaluate(async () =>
         (await (await fetch('/dynamicstore/userdata/?t=' + Date.now(), { credentials: 'include' })).json()).rgIgnoredApps || {});
     // Highest appids (the newest games) first: they are the likeliest to come up for their own name.
-    const candidates = Object.keys(ignored).filter(id => ignored[id] === 0).reverse();
-    for (const appid of candidates.slice(0, tries)) {
-        const name = await page.evaluate(async (id) => {
-            const j = await (await fetch(`/api/appdetails?appids=${id}&filters=basic`)).json();
-            return j[id] && j[id].success && j[id].data.type === 'game' ? j[id].data.name : null;
-        }, appid);
-        if (!name) continue;   // region-locked or not a game
+    // The newest ignores run in long stretches of DLCs and soundtracks, so one
+    // GetItems read sorts out the games among the newest 200.
+    const newest = Object.keys(ignored).filter(id => ignored[id] === 0).reverse().slice(0, 200);
+    const games = await page.evaluate(async (ids) => {
+        const input = { ids: ids.map(id => ({ appid: Number(id) })), context: { language: 'english', country_code: 'US' }, data_request: {} };
+        const j = await (await fetch('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=' + encodeURIComponent(JSON.stringify(input)))).json();
+        const items = (j && j.response && j.response.store_items) || [];
+        return items.filter(it => it.success === 1 && it.visible && it.type === 0 && it.name)
+            .map(it => [String(it.appid), it.name]);
+    }, newest);
+    let tried = 0;
+    for (const [appid, name] of games.slice(0, tries)) {
+        tried++;
         await page.goto(`/search/?term=${encodeURIComponent(name)}`);
         await waitForContentScript(page);
         await waitForSteamIgnores(page);
@@ -303,7 +314,7 @@ async function pickSteamGreyedRow(page, context, tries = 6) {
         if (!(await link.count()) || !(await pressPoint(link))) continue;
         return { link, appid, flag: link.locator('.ds_ignored_flag') };
     }
-    throw new Error(`pickSteamGreyedRow: none of ${Math.min(tries, candidates.length)} ignored games showed up greyed in a search for its name`);
+    throw new Error(`pickSteamGreyedRow: none of ${tried} ignored games showed up greyed in a search for its name`);
 }
 
 // Locator for the search row of a specific appid (used to scope badge asserts).
@@ -363,6 +374,31 @@ async function waitForContentScript(page) {
     await page.waitForTimeout(800);
 }
 
+// Every gesture trail the page gets (shot.js GestureTrail): its kind, the
+// path's first point and its end on the page, and when it came and went.
+async function spyTrails(page) {
+    await page.addInitScript(() => {
+        window.__ilapTrails = [];
+        new MutationObserver((muts) => {
+            for (const m of muts) {
+                for (const n of m.addedNodes) {
+                    if (!n.classList || !n.classList.contains('ilap-gesture-trail')) continue;
+                    n.__ilapTrail = {
+                        kind: ['played', 'unignore'].find(k => n.classList.contains('ilap-gesture-trail-' + k)) || 'ignore',
+                        form: n.dataset.form || null,
+                        from: n.dataset.from.split(',').map(Number),
+                        to: n.dataset.to.split(',').map(Number),
+                        at: performance.now(), goneAt: null,
+                    };
+                    window.__ilapTrails.push(n.__ilapTrail);
+                }
+                for (const n of m.removedNodes) if (n.__ilapTrail) n.__ilapTrail.goneAt = performance.now();
+            }
+        }).observe(document, { childList: true, subtree: true });
+    });
+    return () => page.evaluate(() => window.__ilapTrails);
+}
+
 module.exports = {
     AUTH_FILE,
     SEL,
@@ -379,6 +415,7 @@ module.exports = {
     readContextMenuSpy,
     rightClickSwipe,
     rightClickZigzag,
+    spyTrails,
     scrollTagPage,
     seedTagPage,
     pickRows,

@@ -74,6 +74,12 @@ test.describe('ManualIgnore — the shot (unit)', () => {
         expect(noRepeat(all)).toBe(true);
     });
 
+    test('the Tags tab\'s crossed-out tag is a stamp of its own, which random never deals', () => {
+        expect(animator('tag').shots.plan({}).style).toBe('tag');
+        const random = animator('random').shots;
+        for (let i = 0; i < 40; i++) expect(random.plan({}).style).not.toBe('tag');
+    });
+
     test('random\'s emoji is any of the pool, each once a round and none twice in a row; a picked style has none of its own', () => {
         const { shots, state } = animator('random');
         const dealt = [];
@@ -88,6 +94,22 @@ test.describe('ManualIgnore — the shot (unit)', () => {
         expect(noRepeat(dealt)).toBe(true);
         state.style = 'emoji';
         expect(shots.plan({}).emoji).toBe(null);
+    });
+
+    test('a pool with an emoji twice (the winter ones) deals it twice a round, never twice in a row', () => {
+        const { ShotAnimator } = loadModule();
+        const pool = ['\u{26C4}', '\u{26C4}', '\u{1F384}', '\u{1F384}', '\u{1F44E}', '\u{1F4A9}'];
+        const shots = new ShotAnimator({
+            style: () => 'random', emoji: () => '\u{1F44E}', emojiPool: () => pool,
+            countShot: () => 1, reduceMotion: () => false, target: (l) => l,
+        });
+        const dealt = [];
+        while (dealt.length < pool.length * 50) {
+            const p = shots.plan({});
+            if (p.style === 'emoji') dealt.push(p.emoji);
+        }
+        expect(dealt.slice(0, pool.length).sort()).toEqual([...pool].sort());
+        expect(noRepeat(dealt)).toBe(true);
     });
 
     test('every 67th game shot is the 67, whatever the style; a game with nothing to shoot is not counted', () => {
@@ -164,7 +186,7 @@ test.describe('ManualIgnore — the shot (unit)', () => {
 
     test('every style waits for the 67\'s part as well, since the 67 may take its place', () => {
         const { shotRegion } = loadModule();
-        for (const style of ['emoji', 'ai', 'swipe', 'tomato']) {
+        for (const style of ['emoji', 'ai', 'tag', 'swipe', 'tomato']) {
             const { shots } = animator(style);
             for (const [w, h] of [[120, 45], [184, 69], [616, 353]]) {
                 const el = {};

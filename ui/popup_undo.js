@@ -128,17 +128,27 @@
             this.pickCount.addEventListener('change', () => this._pick('count', true));
             this.pickTime.addEventListener('change', () => this._pick('time', true));
             // A click into a field picks its row too, before anything is typed.
-            this.countInput.addEventListener('focus', () => this._pick('count', true));
-            this.timeInput.addEventListener('focus', () => this._pick('time', true));
+            // A click, not focus: tabbing through a field on the way to Un-ignore
+            // must not switch the row it acts on.
+            this.countInput.addEventListener('click', () => this._pick('count', true));
+            this.timeInput.addEventListener('click', () => this._pick('time', true));
             // Double-clicking the empty field takes the whole undoable list: the pale
             // placeholder is the total, so it doubles as its own "select all". Not a
             // single click — that is how you click in to type, and it must not arm Go
-            // for a rollback of everything.
-            this.countInput.addEventListener('dblclick', () => {
-                if (this.countInput.value || !this.undoableMax) return;
+            // for a rollback of everything. From the keyboard Tab takes it, as it
+            // takes an autocomplete hint, and the next Tab moves on. Not while
+            // the time row has a number: Tab then only leaves the field.
+            const takeAll = () => {
+                if (this.countInput.value || !this.undoableMax) return false;
                 this.countInput.value = String(this.undoableMax);
                 this.countInput.select();
                 this._pick('count');
+                return true;
+            };
+            this.countInput.addEventListener('dblclick', takeAll);
+            this.countInput.addEventListener('keydown', (e) => {
+                if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || this.timeInput.value) return;
+                if (takeAll()) e.preventDefault();
             });
             this._wireStep(this.minus, -1);
             this._wireStep(this.plus, 1);
@@ -151,6 +161,16 @@
             };
             this.unitH.addEventListener('click', () => pickUnit(true));
             this.unitD.addEventListener('click', () => pickUnit(false));
+            // hours | days: the arrows move the pick between the two, as on the tabs.
+            for (const unit of [this.unitH, this.unitD]) {
+                unit.addEventListener('keydown', (e) => {
+                    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                    e.preventDefault();
+                    const h = unit === this.unitD;
+                    pickUnit(h);
+                    (h ? this.unitH : this.unitD).focus();
+                });
+            }
 
             this.go.addEventListener('click', (e) => {
                 if (!e.isTrusted) return;
@@ -201,7 +221,7 @@
             this._syncControls();
         }
 
-        // Games | Creators: one tab stop, the arrows move between the two.
+        // Games | Creators: both Tab stops, and the arrows move between the two.
         _wireTabs() {
             this.tabGames.addEventListener('click', () => this._selectTab(false));
             this.tabCreators.addEventListener('click', () => this._selectTab(true));
@@ -216,8 +236,6 @@
         _selectTab(creators, focus, also) {
             this.tabGames.setAttribute('aria-selected', String(!creators));
             this.tabCreators.setAttribute('aria-selected', String(creators));
-            this.tabGames.tabIndex = creators ? -1 : 0;
-            this.tabCreators.tabIndex = creators ? 0 : -1;
             const was = this.paneGames.hidden ? this.paneCreators : this.paneGames;
             this._morph(() => {
                 this.paneGames.hidden = creators;
@@ -407,6 +425,12 @@
                 this.menu.classList.add('open');
                 this.btn.setAttribute('aria-expanded', 'true');
             }).catch((e) => console.warn('[ILAP] undo log read failed:', e));
+        }
+
+        // Shut, for the widget's panel opening again after it closed with no
+        // click (the idle minute, a stash), which the outside closer never saw.
+        shut() {
+            if (this.menu.classList.contains('open')) this._close();
         }
 
         _close() {

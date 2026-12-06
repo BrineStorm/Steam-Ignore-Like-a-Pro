@@ -150,7 +150,7 @@ test.describe(`Slow machine: the CPU slowed ${RATE} times`, () => {
     });
 
     test('the toolbar panel: a tab picked at once stays picked, a level and a shot are stored, the lists drawer opens whole', async ({ page, context }) => {
-        await setExtensionStorage(context, { ilap_surface_mode: 'popup', ilap_popup_tab: 'settings' });
+        await setExtensionStorage(context, { ilap_surface_mode: 'popup', ilap_popup_tab: '' });
         await page.goto(popupUrl(await getExtensionId(context)), { waitUntil: 'commit' });
         // With no wait for the boot, which restores the stored tab. The pick landing
         // inside that read is tabs.spec.js's, which holds the read: the slowdown
@@ -170,7 +170,7 @@ test.describe(`Slow machine: the CPU slowed ${RATE} times`, () => {
         await page.locator('#lists-btn').click();
         await expect(page.locator('#lists-drawer')).toHaveClass(/open/);
         await expect(page.locator('#lists-drawer')).not.toHaveClass(/sliding/);
-        await expect(page.locator('#ai-pane .list-row')).toBeVisible();
+        await expect(page.locator('#ai-pane .folder-row')).toBeVisible();
         expect(await noSideScroll(page)).toBe(true);
     });
 
@@ -227,7 +227,8 @@ test.describe(`Slow machine: the CPU slowed ${RATE} times`, () => {
         const calls = await interceptIgnoreApi(context);
         await routeUserdata(context, []);
         await servePage(context, mix(games, plain(30)));
-        await setExtensionStorage(context, { ilap_ai_level: 3 });
+        // DLCs of a shot game (src/dlc.js) stay out: the games alone are counted.
+        await setExtensionStorage(context, { ilap_ai_level: 3, ilap_dlc_follow: false });
         await page.goto(PAGE);
         await settled(page);
 

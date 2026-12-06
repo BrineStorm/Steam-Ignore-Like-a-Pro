@@ -25,7 +25,7 @@
 // the local run schedule instead.
 
 const { test, expect } = require('@playwright/test');
-const { randomAppPage } = require('../_app-pool.js');
+const { APP_POOL, randomAppPage } = require('../_app-pool.js');
 const { searchUrl } = require('../_search.js');
 const { tagUrl } = require('../_tags.js');
 // READ OUT OF THE PRODUCT, not retyped here. The first version of this guard
@@ -40,6 +40,12 @@ const { CURATOR_ID, curatorPath, recommendationsPath } = require('../_curator.js
 // The sale-reward check, run as the product runs it (src/queue-common/sale-reward.js builds
 // the request and reads the answer); only the network is the canary's.
 const { loadSaleReward } = require('../_sale-reward.js');
+// The anonymous store reads (src/steam-net.js), run as the product runs them.
+const { loadSteamNet } = require('../_steam-net.js');
+
+// A game with dozens of DLCs, most of them expansions rather than soundtracks,
+// on sale for years with no age gate: the DLC checks below need one.
+const DLC_GAME = '281990';  // Stellaris
 
 // The review-summary colours src/explore-queue/utils.js classifies by: a game is
 // only IGNORE-worthy when a row colour matches MIXED or NEGATIVE, and anything
@@ -267,6 +273,71 @@ test.describe('Steam markup canary', () => {
         expect(await page.locator('[data-ds-appid]').count(),
             'no [data-ds-appid] on the storefront — the structural container root the resolver falls back to')
             .toBeGreaterThan(0);
+    });
+
+    // The lists' DLCs and the pack button's "all DLC" (src/manual-ignore/pack-button.js
+    // appsOf) read a game's DLCs from appdetails `dlc`. An answer without the
+    // field reads as a game with none, so nothing follows its game.
+    test('appdetails still lists the DLCs of a game', async () => {
+        const { SteamNet, seen } = loadSteamNet();
+        const dlcs = await SteamNet.fetchAppDlcs(DLC_GAME);
+        expect(dlcs, `appdetails for ${DLC_GAME} did not answer: ${JSON.stringify(seen.at(-1)).slice(0, 400)}`)
+            .not.toBeNull();
+        expect(dlcs.length, `appdetails for ${DLC_GAME} lists no dlc — the field moved or was renamed`)
+            .toBeGreaterThan(0);
+    });
+
+    // A DLC's page mounts the pack button into a bundle's title in the purchase
+    // area, or into .apphub_OtherSiteInfo when it sells no bundle, and finds its
+    // game through the "requires the base game" bubble (pageTarget). Either gone,
+    // the button stays away with nothing in the logs.
+    test('DLC page still exposes the base-game bubble and the hub block', async ({ page }) => {
+        const dlcs = (await loadSteamNet().SteamNet.fetchAppDlcs(DLC_GAME)) || [];
+        // A soundtrack has a bubble of its own, so try a few for an expansion.
+        let found = null;
+        for (const dlc of dlcs.slice(0, 5)) {
+            await page.goto(`/app/${dlc}/`, { waitUntil: 'domcontentloaded' });
+            if (await page.locator('.game_area_dlc_bubble').count()) { found = dlc; break; }
+        }
+        expect(found, `no .game_area_dlc_bubble on the first DLC pages of ${DLC_GAME} (${dlcs.slice(0, 5).join(', ')})`)
+            .not.toBeNull();
+        expect(await page.locator(`.game_area_dlc_bubble a[href*="/app/${DLC_GAME}"]`).count(),
+            'the DLC bubble no longer links to its base game')
+            .toBeGreaterThan(0);
+        await expect(page.locator('.apphub_OtherSiteInfo').first(),
+            '.apphub_OtherSiteInfo is gone from the DLC page — the pack button has nowhere to mount')
+            .toBeAttached();
+    });
+
+    // A bundle's or package's page mounts the pack button at the top of
+    // .page_title_area and names the job after its .pageheader. A bundle is found
+    // live, from the search's Bundles category.
+    test('bundle page still exposes the title area and its header', async ({ page }) => {
+        await page.goto('/search/?category1=996', { waitUntil: 'domcontentloaded' });
+        const href = await page.locator('a.search_result_row[href*="/bundle/"]').first().getAttribute('href');
+        expect(href, 'no /bundle/ row in the Bundles category of the search').toMatch(/\/bundle\/\d+/);
+        await page.goto(href, { waitUntil: 'domcontentloaded' });
+        const header = page.locator('.page_title_area .pageheader').first();
+        await expect(header, `.page_title_area .pageheader is gone from ${href} — the pack button has nowhere to mount`)
+            .toBeAttached();
+        expect(((await header.textContent()) || '').trim().length, 'the bundle header is empty — the job has no name')
+            .toBeGreaterThan(0);
+    });
+
+    // The Tags tab counts a game for a tag among its first N by votes
+    // (SteamNet.fetchTopTags). Without `weight` the sort does nothing and the
+    // "first N" become Steam's array order, silently.
+    test('GetItems still answers tags with their votes', async () => {
+        const { SteamNet, seen } = loadSteamNet();
+        const top = await SteamNet.fetchTopTags(APP_POOL, 20, 'US');
+        const raw = seen.find(r => r.url.includes('/GetItems/'));
+        expect(top, `GetItems did not answer: ${JSON.stringify(raw).slice(0, 400)}`).not.toBeNull();
+        expect([...top.values()].filter(t => t.length).length, 'GetItems answered no tags for any pool game')
+            .toBeGreaterThan(0);
+        const tags = raw.body.response.store_items.flatMap(i => i.tags || []);
+        expect(tags.every(t => Number.isInteger(t.tagid) && typeof t.weight === 'number'),
+            `a GetItems tag has no numeric weight: ${JSON.stringify(tags.slice(0, 5))}`)
+            .toBe(true);
     });
 
     // Not markup but the same kind of dependency: the queue automators gate on

@@ -34,8 +34,13 @@ const PROVIDERS = [
     [/ILAP\.Sanitizer\b/, 'src/escape.js'],
     [/ILAP\.newOwnerId\b/, 'src/escape.js'],
     [/ILAP\.serialChain\b/, 'src/escape.js'],
-    [/ILAP\.(loadPresets|aiGames|aiKinds)\b/, 'src/presets.js'],
+    [/ILAP\.(loadPresets|aiGames|aiKinds|aiDemos|aiRev|aiDoneRevs|listGames|listRev|keepOfRev|AI_LIST_PREFIX|AI_KEEP_TAG|AI_SPARED_KEY)\b/, 'src/presets.js'],
+    [/\.AiMax\b/, 'src/ai-max.js'],
+    [/\.PresetRun\b/, 'src/preset-run.js'],
+    [/\.Dlc\b/, 'src/dlc.js'],
     [/ILAP\.Settings\b/, 'src/settings-schema.js'],
+    [/ILAP\.TagCatalog\b/, 'src/tag-catalog.js'],
+    [/ILAP\.PageTags\b/, 'src/page-tags.js'],
     [/ILAP\.SteamPalette\b/, 'src/queue-common/steam-palette.js'],
     [/ILAP\.StatsLogic\b/, 'src/stats.js'],
     [/ILAP\.SteamNet\b/, 'src/steam-net.js'],
@@ -45,7 +50,7 @@ const PROVIDERS = [
     [/ILAP\.Creators\b/, 'src/creators.js'],
     [/ILAP\.Surface\b/, 'src/surface.js'],
     [/ILAP\.(t|i18n)\b/, 'src/i18n.js'],
-    [/ILAP\.showToast\b/, 'src/toast.js'],
+    [/ILAP\.(showToast|showToastHtml|marchingAnts)\b/, 'src/toast.js'],
     [/ILAP\.SaleReward\b/, 'src/queue-common/sale-reward.js'],
     [/ILAP\.AutomationNotice\b/, 'src/queue-common/automation-notice.js'],
     [/Curator\.Lease\b/, 'src/curator/lease.js'],
@@ -60,6 +65,7 @@ const PROVIDERS = [
     [/MI\.IgnoreManager\b/, 'src/manual-ignore/ignore-manager.js'],
     [/ManualIgnore\.MarkDom\b/, 'src/manual-ignore/mark-dom.js'],
     [/MI\.AiMarks\b/, 'src/manual-ignore/ai-marks.js'],
+    [/MI\.TagLookup\b/, 'src/manual-ignore/tag-games.js'],
     // The content script's own Steam layer. sw-handoff.js calls getSessionID at
     // TOP LEVEL, so a reorder here is a boot throw, not a late undefined.
     [/ILAP\.(getSessionID|apiIgnoreGame|apiUnignoreGame|apiCreatorIgnore|SteamAuth|OwnIgnorePosts|saveStats|saveJobHistory|saveCreatorHistory|bumpIgnoredCount|dropIgnoredCount|recordIgnoredTotal|fetchIgnoredApps|fetchWishlist|isWishlisted|classifyRefusal|SessionStateService|ResourceService)\b/,
@@ -79,6 +85,7 @@ const PROVIDERS = [
     [/ILAP_PopupMarkup\b/, 'ui/popup_markup.js'],
     [/ILAP_Presets\b/, 'ui/popup_presets.js'],
     [/ILAP_AiTab\b/, 'ui/popup_ai.js'],
+    [/ILAP_TagsTab\b/, 'ui/popup_tags.js'],
     [/ILAP_Queue\b/, 'ui/popup_queue.js'],
     [/ILAP_QueueRows\b/, 'ui/popup_queue_rows.js'],
     [/ILAP_Settings\b/, 'ui/popup_settings.js'],
@@ -86,6 +93,7 @@ const PROVIDERS = [
     [/ILAP_Tabs\b/, 'ui/popup_tabs.js'],
     [/ILAP_History\b/, 'ui/popup_history.js'],
     [/ILAP_Undo\b/, 'ui/popup_undo.js'],
+    [/ILAP_IconSpin\b/, 'ui/icon-spin.js'],
     [/ILAP_Popup\b/, 'ui/popup_main.js'],
 ];
 
@@ -124,12 +132,14 @@ function misorderedReads(list) {
     return problems;
 }
 
-const manifestScripts = (browser) =>
-    JSON.parse(read('platform', browser, 'manifest.json')).content_scripts
-        .flatMap(cs => cs.js || []);
+// The manifest each platform ships. Firefox's content scripts are the
+// Chromium list less build.js's PLATFORM_EXCLUDES.
+const { manifestFor } = require(path.join(ROOT, 'build.js'));
+const manifestScripts = (browser) => manifestFor(browser).content_scripts
+    .flatMap(cs => cs.js || []);
 
 // The only content scripts the two manifests may differ by, each with a reason.
-// Listed explicitly so a file that drifts out of one list by accident still
+// Listed explicitly so a file added to PLATFORM_EXCLUDES by accident still
 // fails the guard below.
 const FIREFOX_OMITS = [
     // Feeds the Chromium service worker's drain (it caches the sessionid the

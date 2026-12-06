@@ -13,6 +13,9 @@
     // here too.
 
     const GATE_KEY = 'ilap_ignore_gate';       // last reserved slot (bare epoch-ms number)
+    // The last slot an ignore POST took (bare epoch-ms number), for lastSlotAt():
+    // a paced read shares the stream's slot but changes nothing in userdata.
+    const POST_KEY = 'ilap_ignore_gate_post';
     const PENALTY_KEY = 'ilap_ignore_gate_penalty'; // rate-limit backoff ({ until, level })
     const Settings = window.ILAP.Settings;
     const MASTER_KEY = Settings.KEYS.MASTER;
@@ -172,7 +175,7 @@
                     nextSlot(data[GATE_KEY], now, gapFor(opts, data[ACTIVITY_KEY], now)),
                     penaltyUntil(data[PENALTY_KEY], now)
                 );
-                const write = { [GATE_KEY]: slot };
+                const write = { [GATE_KEY]: slot, [POST_KEY]: slot };
                 if (foreground) write[FOREGROUND_KEY] = now;
                 await set(write);
                 return { slot };
@@ -210,8 +213,7 @@
     // stream, so reading while a list drains does not add a second stream on
     // top. Only the pacing: no stop verdict (a read sends no ignore)
     // and no yield. A penalty still holds it back: a 429 is Steam asking for
-    // less of everything. The slot reads back through lastSlotAt() like a POST,
-    // which only delays the total's snapshot by the userdata lag.
+    // less of everything. lastSlotAt() does not count it.
     function paceRead() {
         return serial(async () => {
             const data = await get({ [GATE_KEY]: 0, [PENALTY_KEY]: null });
@@ -252,19 +254,21 @@
     // expose it) only counts the POST.
     function noteNativeIgnore(status) {
         const counted = serial(async () => {
-            const at = (await get({ [GATE_KEY]: 0 }))[GATE_KEY];
+            const data = await get({ [GATE_KEY]: 0, [POST_KEY]: 0 });
             const now = Date.now();
-            const last = Number.isFinite(at) && at <= now + MAX_AHEAD ? at : 0;
-            if (last < now) await set({ [GATE_KEY]: now });
+            const last = (at) => (Number.isFinite(at) && at <= now + MAX_AHEAD ? at : 0);
+            const write = {};
+            for (const key of [GATE_KEY, POST_KEY]) if (last(data[key]) < now) write[key] = now;
+            if (Object.keys(write).length) await set(write);
         });
         return status === 429 ? counted.then(() => reportRateLimited(0)) : counted;
     }
 
-    // The last reserved slot — about when the last ignore POST from any source
-    // went out — or 0. Same corruption rule as nextSlot: a slot beyond
-    // MAX_AHEAD, or not a number, counts as none.
+    // The last slot an ignore POST took — about when the last ignore POST from
+    // any source went out — or 0. Same corruption rule as nextSlot: a slot
+    // beyond MAX_AHEAD, or not a number, counts as none.
     async function lastSlotAt() {
-        const at = (await get({ [GATE_KEY]: 0 }))[GATE_KEY];
+        const at = (await get({ [POST_KEY]: 0 }))[POST_KEY];
         return Number.isFinite(at) && at <= Date.now() + MAX_AHEAD ? at : 0;
     }
 
@@ -272,7 +276,7 @@
         configure,
         reserve, paceRead, reportRateLimited, stopVerdict, quietUntil, lastSlotAt, nextSlot, nextPenalty, penaltyUntil, gapFor,
         noteUserActivity, noteNativeIgnore,
-        GATE_KEY, PENALTY_KEY, FOREGROUND_KEY, ACTIVITY_KEY, MIN_GAP, GAP_FLOOR, MAX_AHEAD, YIELD_MS,
+        GATE_KEY, POST_KEY, PENALTY_KEY, FOREGROUND_KEY, ACTIVITY_KEY, MIN_GAP, GAP_FLOOR, MAX_AHEAD, YIELD_MS,
         ACTIVE_GAP,
         PENALTY_BASE, PENALTY_MAX, PENALTY_DECAY
     };

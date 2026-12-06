@@ -20,9 +20,8 @@ function load() {
 }
 
 const DATA = {
-    ai: { 2025: [10, 20, 30, 40, 50, 60] },
+    ai: { 2025: [10, 20, 30, 50, 60] },
     aikeep: { translation: [20, 60], ingame: [30] },
-    aimanual: [40],
     airemoved: [50, 60],
 };
 const KEEP_BOTH = { translation: true, ingame: true };
@@ -59,11 +58,6 @@ test.describe('ManualIgnore — the AI note on a game page (unit)', () => {
         expect(await note({ appid: '10' }).verdict()).toEqual({ kind: 'ai', found: null });
         expect((await note({ appid: '20', found: page('Translated with DeepL.') }).verdict()).kind).toBe('translation');
         expect((await note({ appid: '30' }).verdict()).kind).toBe('ingame');
-    });
-
-    test('a game the lists mark by hand shows as manual, the boxes keep it in', async () => {
-        expect(await note({ appid: '40' }).verdict()).toEqual({ kind: 'manual', found: null });
-        expect((await note({ appid: '40', keep: KEEP_BOTH }).verdict()).kind).toBe('manual');
     });
 
     test('a game whose disclosure was removed shows as removed, the boxes go by its last text', async () => {

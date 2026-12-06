@@ -35,16 +35,23 @@ test.describe('Curator button menu — what its rows say (unit)', () => {
         const html = loadMenu().rowsHtml(new Set(), new Set(), 0);
         for (const value of [NR, INF, BOTH]) {
             const row = rowOf(html, value);
-            expect(row).not.toMatch(/ active| locked|aria-disabled|ilap-opt-pill|ilap-opt-del/);
+            expect(row).not.toMatch(/ active| locked|aria-disabled|ilap-opt-del/);
         }
         expect(html).not.toContain('ilap-curator-warn');
     });
 
-    test('a queued filter wears the pill and the cross, and what it covers is locked', () => {
+    test('a row says what it adds, only its review type in the filter colour', () => {
+        const html = loadMenu((key) => `Add *${key}* games`).rowsHtml(new Set(), new Set(), 0);
+        expect(rowOf(html, NR)).toContain('<span class="ilap-opt-name">Add <span class="ilap-opt-cat" style="color:#ec976c;">filter_menu_not_recommended</span> games</span>');
+        expect(rowOf(html, BOTH)).toMatch(/Add <span class="ilap-opt-cat" style="[^"]*background-clip:text[^"]*">filter_menu_all_but_recommended<\/span> games/);
+        expect(loadMenu().rowsHtml(new Set(), new Set(), 0)).not.toContain('ilap-opt-cat');
+    });
+
+    test('a queued filter wears the cross, and what it covers is locked', () => {
         const html = loadMenu().rowsHtml(new Set([BOTH]), new Set([NR, INF]), 0);
         const own = rowOf(html, BOTH);
         expect(own).toContain('ilap-curator-opt active');
-        expect(own).toContain('ilap-opt-pill');
+        expect(own).not.toContain('running');
         expect(own).toContain('data-act="remove"');
         for (const value of [NR, INF]) {
             const row = rowOf(html, value);
@@ -52,6 +59,19 @@ test.describe('Curator button menu — what its rows say (unit)', () => {
             expect(row).toContain('aria-disabled="true"');
             expect(row).not.toContain('ilap-opt-del');
         }
+    });
+
+    test('the row of the job that runs is marked, while it is queued', () => {
+        const menu = loadMenu();
+        const btn = { classList: { toggle() {} } };
+        const list = { querySelectorAll: () => [] };
+        menu.mark(btn, list, true, NR);
+        let html = menu.rowsHtml(new Set([NR, INF]), new Set([NR, INF]), 0);
+        expect(rowOf(html, NR)).toContain('ilap-curator-opt active running');
+        expect(rowOf(html, INF)).not.toContain('running');
+        menu.mark(btn, list, false, NR);
+        html = menu.rowsHtml(new Set([NR]), new Set([NR]), 0);
+        expect(rowOf(html, NR)).not.toContain('running');
     });
 
     test('with one review type queued the other one stays open', () => {

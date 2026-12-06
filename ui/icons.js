@@ -45,6 +45,9 @@
     // the save button turns into once the level is stored.
     const CHECK = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1" d="M3.2 8.6l3.1 3.1 6.5-7"/></svg>';
 
+    // A cross, the remove button of a picked tag (popup_tags.js).
+    const CLOSE = '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 4l8 8M12 4l-8 8"/></svg>';
+
     // The swipe glyph: a gradient swoosh arrow, flipped for a left swipe. `gradientId`
     // must be unique in its document — several swooshes share one panel.
     function swoosh({ isRight, gradientId, cls, width, height }) {
@@ -73,5 +76,9 @@
             + '</svg>';
     }
 
-    window.ILAP_Icons = { PAUSE, PLAY, TRASH, PRESETS, UNIGNORE, LIST, BUNDLE, CREATOR, SAVE, CHECK, swoosh, ring };
+    // A price tag with its hole at the upper left (20x20): the Tags tab's
+    // glyph (popup_markup.js) and the depth row's tags (popup_tags.js).
+    const TAG_PATH = 'M2.2 3.1c0-.5.4-.9.9-.9h6.3c.3 0 .5.1.7.3l7.7 7.7c.4.4.4.9 0 1.3l-6.3 6.3c-.4.4-.9.4-1.3 0L2.5 10.1a1 1 0 0 1-.3-.7z';
+
+    window.ILAP_Icons = { TAG_PATH, PAUSE, PLAY, TRASH, PRESETS, UNIGNORE, LIST, BUNDLE, CREATOR, SAVE, CHECK, CLOSE, swoosh, ring };
 })();

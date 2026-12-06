@@ -194,6 +194,19 @@ test.describe('IgnoreLog (unit)', () => {
         expect(next[1].undoneAt).toBeUndefined();
     });
 
+    test('a DLC that followed its game is logged with it, and comes off only with its game', async () => {
+        // The undo menu counts and snapshots games. A game's rollback takes its
+        // DLCs (UndoService, src/dlc.js), so a DLC entry is never a game of its own.
+        const storage = {};
+        const Log = loadIgnoreLog(storage);
+        await Log.append({ appid: '20', source: 'mi', dlcOf: '10' });
+        const log = await Log.getLog();
+        expect(log[0].dlcOf).toBe('10');
+        const all = [e('10', 5)].concat(log);
+        expect(Log.snapshotLastN(all, 10)).toEqual(['10']);
+        expect(Log.undoableCount(all)).toBe(1);
+    });
+
     test('append persists the skipped marker', async () => {
         const storage = {};
         const Log = loadIgnoreLog(storage);
@@ -318,6 +331,22 @@ test.describe('IgnoreLog (unit)', () => {
         for (let i = 0; i < 10; i++) expect(await hooks.wasReIgnoredAfter('1', 2000)).toBe(false);
         const shared = stats.gets;
         expect(shared).toBeLessThanOrEqual(2);   // the index read plus the chunk read, once
+    });
+
+    test('drainerHooks: ownerOf names the newest live ignore and the newest wish', async () => {
+        const Log = loadIgnoreLog({});
+        await Log.append({ appid: '1', ts: 100, source: 'curator', curatorId: 'preset_vr' });
+        await Log.append({ appid: '1', ts: 200, source: 'curator', curatorId: '42', skipped: 'dedupe' });
+        await Log.append({ appid: '2', ts: 100, source: 'curator', curatorId: 'preset_vr' });
+        await Log.append({ appid: '2', ts: 300, source: 'mi' });
+        await Log.append({ appid: '2', ts: 400, source: 'mi', skipped: 'failed' });
+        const hooks = Log.drainerHooks();
+        expect(await hooks.ownerOf('1')).toEqual({ by: 'preset_vr', at: 100, claimedAt: 200 });
+        expect(await hooks.ownerOf('2')).toEqual({ by: '', at: 300, claimedAt: 0 });
+        expect(await hooks.ownerOf('3')).toEqual({ by: '', at: 0, claimedAt: 0 });
+        // Its own append updates the copy.
+        await hooks.append({ appid: '3', ts: 500, source: 'curator', curatorId: 'preset_iap' });
+        expect(await hooks.ownerOf('3')).toEqual({ by: 'preset_iap', at: 500, claimedAt: 0 });
     });
 
     test('drainerHooks: a copy left alone for a minute is dropped, and one in use is kept', async () => {

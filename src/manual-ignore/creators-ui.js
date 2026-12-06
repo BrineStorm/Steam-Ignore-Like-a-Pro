@@ -75,7 +75,7 @@
         // isLoggedIn()          → Promise<bool>, a live session: what a request needs
         // isSignedIn()          → Promise<bool>, by the page's header first: what the pills need
         // isEnabled()           → bool (the master switch, live)
-        // toast(key, params)
+        // toast(key, params)    → hide(), to take the toast back early
         // t(key)                → this language's string
         // iconUrl               the extension's logo on the pill (optional)
         constructor(deps) {
@@ -219,8 +219,10 @@
             const close = () => {
                 clearTimeout(timer);
                 timer = setTimeout(() => {
-                    // Focus still on the link or the pill keeps it out.
-                    if (anchor.contains(document.activeElement) || document.activeElement === link) return;
+                    // Keyboard focus still on the link or the pill keeps it out.
+                    // A click focuses them too, and that focus must not.
+                    const f = document.activeElement;
+                    if ((f === link || anchor.contains(f)) && f.matches(':focus-visible')) return;
                     this._shut(anchor, false);
                 }, PILL_LINGER_MS);
             };
@@ -373,7 +375,9 @@
                     if (outcome && outcome.kind === 'full') this.toast('creator_queue_stuck');
                     return;
                 }
-                if (ignore) this.toast('creator_ignored_toast', { name });
+                // Taken back while it still shows: its words are no longer true.
+                if (!ignore && this._ignoredToast && this._ignoredToast.id === id) this._ignoredToast.hide();
+                if (ignore) this._ignoredToast = { id, hide: this.toast('creator_ignored_toast', { name }) || (() => {}) };
                 // The queue write repaints every tab; this one at once.
                 await this.refresh();
             } finally {

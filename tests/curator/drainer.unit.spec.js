@@ -52,6 +52,17 @@ function loadDrainerClass(DateImpl, timers) {
                 }
                 // Stub jobs keep their list in the record.
                 if (!store.getList) store.getList = async (j) => (Array.isArray(j.appids) ? j.appids : null);
+                // A list's done mark goes in its removal's write (removeIfDrained's
+                // `also`). A store naming markPresetDone hears of it when its
+                // removeIfDrained says the job went, as the real store writes it then.
+                if (store.removeIfDrained && store.markPresetDone) {
+                    const removeIfDrained = store.removeIfDrained;
+                    store.removeIfDrained = async (id, cursor, job, also) => {
+                        const ok = await removeIfDrained(id, cursor, job, also);
+                        if (ok && also && Object.keys(also()).length) await store.markPresetDone(job);
+                        return ok;
+                    };
+                }
             }
             const viaStore = (name, fallback) => (...args) =>
                 (store && store[name] ? store[name](...args) : fallback());
@@ -68,7 +79,8 @@ function loadDrainerClass(DateImpl, timers) {
                 // DoneMarks, read through to the stub store's methods of the same
                 // names like the lease: a unit names them on its one storage stub.
                 marks: {
-                    markPresetDone: viaStore('markPresetDone', noop),
+                    presetDoneWrite: (job) => (job && job.presetKey
+                        ? { ['ilap_preset_done_' + job.presetKey]: job.presetRev || '' } : {}),
                     unmarkPresets: viaStore('unmarkPresets', noop),
                     markBundleDone: viaStore('markBundleDone', noop),
                     unmarkBundlesWith: viaStore('unmarkBundlesWith', noop),
@@ -78,6 +90,7 @@ function loadDrainerClass(DateImpl, timers) {
                 stats: Object.assign({
                     save: noop, saveHistory: noop, saveJob: noop, bumpCount: noop, dropCount: noop, recordTotal: noop,
                 }, deps.stats),
+                dlc: Object.assign({ follow: noop, unfollow: noop }, deps.dlc),
                 api: Object.assign({
                     ignore: async () => { throw new Error('unexpected ignore POST'); },
                     unignore: async () => { throw new Error('unexpected unignore POST'); },
@@ -86,6 +99,7 @@ function loadDrainerClass(DateImpl, timers) {
                     append: noop, markUndone: noop,
                     lastIgnoredAt: async () => -Infinity, lastUndoneAt: async () => 0,
                     wasReIgnoredAfter: async () => false,
+                    ownerOf: async () => ({ by: '', at: 0, claimedAt: 0 }),
                 }, deps.log),
                 gate: Object.assign({
                     reserve: async () => { throw new Error('unexpected gate reservation'); },
@@ -115,7 +129,7 @@ function loadTabHost() {
             Settings: { KEYS: { MASTER: 'ilap_master_enabled' } },
             Curator: {
                 Store: store,
-                DoneMarks: { markPresetDone: fn, unmarkPresets: fn, markBundleDone: fn, unmarkBundlesWith: fn, markAiRefused: fn },
+                DoneMarks: { presetDoneWrite: () => ({}), unmarkPresets: fn, markBundleDone: fn, unmarkBundlesWith: fn, markAiRefused: fn },
             },
             apiIgnoreGame: fn, apiUnignoreGame: fn, apiCreatorIgnore: fn, classifyRefusal: (a, r) => r,
             Creators: { note: fn, signalFailed: fn },
@@ -126,7 +140,8 @@ function loadTabHost() {
             bumpIgnoredCount: fn, dropIgnoredCount: fn,
             StatsLogic: { miSourceLabel: () => '' },
             IgnoreLog: { drainerHooks: () => ({ append: fn, markUndone: fn, lastIgnoredAt: fn, lastUndoneAt: fn,
-                wasReIgnoredAfter: fn }) },
+                wasReIgnoredAfter: fn, ownerOf: fn }) },
+            Dlc: { follow: fn, unfollow: fn },
         } },
     };
     vm.createContext(sandbox);
@@ -153,15 +168,16 @@ function fullDeps() {
     const fn = async () => {};
     return {
         store: withVocab({}),
-        marks: { markPresetDone: fn, unmarkPresets: fn, markBundleDone: fn, unmarkBundlesWith: fn, markAiRefused: fn },
+        marks: { presetDoneWrite: () => ({}), unmarkPresets: fn, markBundleDone: fn, unmarkBundlesWith: fn, markAiRefused: fn },
         lease: { acquireLock: fn, renewLock: fn, holdsLock: fn, releaseLock: fn },
         api: { ignore: fn, unignore: fn },
         gate: { reserve: fn, reportRateLimited: fn, stopped: fn, lastSlotAt: fn, quietUntil: fn },
         fetchUserdata: fn,
         probeLogin: fn,
         ownerId: 't',
-        log: { append: fn, markUndone: fn, lastIgnoredAt: fn, lastUndoneAt: fn, wasReIgnoredAfter: fn },
+        log: { append: fn, markUndone: fn, lastIgnoredAt: fn, lastUndoneAt: fn, wasReIgnoredAfter: fn, ownerOf: fn },
         stats: { save: fn, saveHistory: fn, saveJob: fn, bumpCount: fn, dropCount: fn, recordTotal: fn },
+        dlc: { follow: fn, unfollow: fn },
     };
 }
 
@@ -220,7 +236,7 @@ test.describe('CuratorQueueDrainer (unit)', () => {
         expect(kicks).toBe(3);
     });
 
-    test('a cursor write after a POST re-reads the queue; a skip reuses the read it made', async () => {
+    test('a cursor write after a POST re-reads the queue; a held skip is written before the POST', async () => {
         // A remove can land while the POST is out. Handing setCursor the queue
         // read before the request would miss it, and the removed job's cursor
         // key would be written back, never to be cleaned up.
@@ -244,8 +260,41 @@ test.describe('CuratorQueueDrainer (unit)', () => {
         await d.drain();
 
         expect(writes.map(w => w.c)).toEqual([1, 2]);
-        expect(Array.isArray(writes[0].snapshot)).toBe(true);   // the skip: no network wait since the read
+        expect(writes[0].snapshot).toBeUndefined();              // the held skip, flushed ahead of the slot
         expect(writes[1].snapshot).toBeUndefined();              // after the POST: read again
+    });
+
+    test('a run of dedupe skips writes the cursor about once a second, and each wishlisted skip at once', async () => {
+        // Each write fans out to every context (storage.onChanged), so a curator
+        // run over a mostly-ignored list holds the cursor between skips. A
+        // wishlisted skip bumps a count, so its cursor must not be lost to a
+        // hand-off and counted twice.
+        let now = 0;
+        const Drainer = loadDrainerClass({ now: () => now });
+        const appids = Array.from({ length: 30 }, (_, i) => String(i + 1));
+        let cursor = 0;
+        const writes = [];
+        const d = new Drainer({
+            store: {
+                getQueue: async () => { now += 100; return [{ id: 'j1', curatorId: 'c1', status: 'pending', appids }]; },
+                getCursor: async () => cursor,
+                setCursor: async (id, c) => { cursor = c; writes.push(c); },
+                bumpWishlisted: async () => true,
+                removeIfDrained: async () => true,
+                signalCompleted: async () => {},
+            },
+            fetchUserdata: async () => Object.assign(ignoredOf(appids.filter(a => a !== '15')), { wishlist: new Set(['15']) }),
+            api: { ignore: async () => ({ ok: true }) },
+            gate: { reserve: async () => ({ ok: true }) },
+            ownerId: 't1',
+            standbyMs: 0,
+        });
+
+        await d.drain();
+
+        expect(cursor).toBe(30);
+        expect(writes).toContain(15);                            // the wishlisted skip, at once
+        expect(writes.length).toBeLessThan(10);                  // 30 skips, 3 s of fake time
     });
 
     test('a dedupe-skip run heartbeats the lease (no POSTs, lease still renewed)', async () => {
@@ -262,10 +311,10 @@ test.describe('CuratorQueueDrainer (unit)', () => {
         const renews = [];
         const posts = [];
         const store = {
-            getQueue: async () => (removed ? [] : [{ ...job }]),
+            getQueue: async () => { now += 4000; return removed ? [] : [{ ...job }]; },
             holdsLock: async () => true,
             getCursor: async () => cursor,
-            setCursor: async (id, c) => { cursor = c; now += 4000; },
+            setCursor: async (id, c) => { cursor = c; },
             renewLock: async () => { renews.push(now); },
             removeJob: async () => { removed = true; },
             removeIfDrained: async () => { removed = true; return true; },
@@ -447,7 +496,7 @@ test.describe('CuratorQueueDrainer (unit)', () => {
             log: { lastUndoneAt: async () => { throw new Error('storage gone'); } },
             ownerId: 't1',
         });
-        await expect(d._drainJob(job)).rejects.toThrow('storage gone');
+        await expect(Promise.resolve(d._drainJob(job))).rejects.toThrow('storage gone');
         expect(posts).toEqual([]);
         expect(intervals.size).toBe(0);
     });
@@ -2369,7 +2418,7 @@ test.describe('CuratorQueueDrainer (unit)', () => {
         });
 
         // drain() still rejects — it is awaited by the tests and by nothing else.
-        await expect(d.drain()).rejects.toThrow('Extension context invalidated');
+        await expect(Promise.resolve(d.drain())).rejects.toThrow('Extension context invalidated');
 
         const leaked = [];
         const onUnhandled = (e) => leaked.push(e);
@@ -2564,7 +2613,8 @@ test.describe('CuratorQueueDrainer × EnqueueService — a curator\'s second rev
                 not_recommended: ['1', '2', '3'], informational: ['7', '8'], recommended: [] } } },
         });
         const { EnqueueService, filters } = loadEnqueueService();
-        const svc = new EnqueueService({ store: Store, cache: Cache, enumerator: loadEnumerator(), filters, maxJobs: 3 });
+        const svc = new EnqueueService({ store: Store, cache: Cache, enumerator: loadEnumerator(), filters,
+            dlc: { inline: async (appids) => appids }, maxJobs: 3 });
         const Drainer = loadDrainerClass();
         const posts = [];
         let added = false;
@@ -2759,6 +2809,7 @@ test.describe('CuratorQueueDrainer × Store — a list under its own key (unit)'
         expect(reads[Store.LIST_PREFIX + jobId]).toBe(1);
         expect(reads[Store.QUEUE_KEY]).toBeGreaterThan(games.length);
         expect(done).toEqual(['denuvo']);
+        expect(data.ilap_preset_done_denuvo).toBe('r1');
         expect(data.ilap_curator_queue).toEqual([]);
         expect(data[Store.LIST_PREFIX + jobId]).toBeUndefined();
     });
@@ -3004,6 +3055,130 @@ test.describe('CuratorQueueDrainer — built-in list jobs (unit)', () => {
             { id: 'p', type: 'preset', curatorId: 'preset_denuvo', presetKey: 'denuvo', status: 'pending', appids: ['1'] },
         ]);
         expect(marked).toEqual([]);
+    });
+});
+
+test.describe('CuratorQueueDrainer — games a built-in list takes off (unit)', () => {
+    test('removals un-ignore red games, leave blue ones, then the list ignores', async () => {
+        // '7' red: a remove=1 POST. '8' blue: the user's Played Elsewhere stays.
+        // '9' already off the list: marked undone, no POST. '10' the list's game.
+        const Drainer = loadDrainerClass();
+        const job = {
+            id: 'jp', type: 'preset', curatorId: 'preset_vr', presetKey: 'vr',
+            status: 'pending', appids: ['-7', '-8', '-9', '10'], removals: 3, snapshotTs: 500,
+        };
+        let cursor = 0;
+        let removed = false;
+        const posts = [];
+        const unposts = [];
+        const undone = [];
+        const appended = [];
+        const unmarked = [];
+        const done = [];
+        let counted = 0;
+        let uncounted = 0;
+        const store = {
+            getQueue: async () => (removed ? [] : [{ ...job }]),
+            getCursor: async () => cursor,
+            setCursor: async (id, c) => { cursor = c; },
+            removeJob: async () => { removed = true; },
+            removeIfDrained: async () => { removed = true; return true; },
+            markPresetDone: async (j) => { done.push(j.presetKey); },
+            unmarkPresets: async (keys) => { unmarked.push(keys); },
+        };
+        const userdata = ignoredOf(['7']);
+        userdata.set('8', 2);
+        const d = new Drainer({
+            store,
+            api: {
+                ignore: async (appid) => { posts.push(appid); return { ok: true }; },
+                unignore: async (appid) => { unposts.push(appid); return { ok: true }; },
+            },
+            gate: { reserve: async () => ({ ok: true }) },
+            fetchUserdata: async () => userdata,
+            stats: { bumpCount: async () => { counted++; }, dropCount: async () => { uncounted++; } },
+            log: {
+                append: async (e) => { appended.push(e); },
+                markUndone: async (appid, ts) => { undone.push([appid, ts]); return ['vr']; },
+            },
+            ownerId: 't1',
+        });
+        await d._drainJob(job);
+        expect(unposts).toEqual(['7']);
+        expect(posts).toEqual(['10']);
+        expect(undone).toEqual([['7', 500], ['9', 500]]);
+        expect(uncounted).toBe(1);
+        expect(counted).toBe(1);
+        // The list stays run: its done mark is not taken back, and it is marked again.
+        expect(unmarked).toEqual([]);
+        expect(done).toEqual(['vr']);
+        expect(appended.filter(e => !e.skipped)).toEqual([{ appid: '10', source: 'curator', curatorId: 'preset_vr' }]);
+        expect(removed).toBe(true);
+    });
+
+    // A job over `appids`, all on Steam's list already, drained with `owners`
+    // (appid -> ownerOf's answer). What it sent and logged.
+    async function drainOwned(job, owners, userdata = ignoredOf(job.appids.map(a => a.replace('-', ''))), log = {}) {
+        const Drainer = loadDrainerClass();
+        let cursor = 0;
+        let removed = false;
+        const unposts = [];
+        const appended = [];
+        const store = {
+            getQueue: async () => (removed ? [] : [{ ...job }]),
+            getCursor: async () => cursor,
+            setCursor: async (id, c) => { cursor = c; },
+            removeJob: async () => { removed = true; },
+            removeIfDrained: async () => { removed = true; return true; },
+        };
+        const d = new Drainer({
+            store,
+            api: { unignore: async (appid) => { unposts.push(appid); return { ok: true }; } },
+            gate: { reserve: async () => ({ ok: true }) },
+            fetchUserdata: async () => userdata,
+            log: {
+                append: async (e) => { appended.push(e); },
+                ownerOf: async (appid) => Object.assign({ by: '', at: 0, claimedAt: 0 }, owners[appid]),
+                ...log,
+            },
+            ownerId: 't1',
+        });
+        await d._drainJob(job);
+        return { unposts, appended };
+    }
+
+    test('a curator job that finds a list game ignored logs its wish once, and only for a list game', async () => {
+        // '1' a list's ignore, '2' a swipe's, '3' a list's already wanted since,
+        // '4' not in the log.
+        const { appended } = await drainOwned(
+            { id: 'jc', type: 'curator', curatorId: '42', status: 'pending', appids: ['1', '2', '3', '4'] },
+            { 1: { by: 'preset_vr', at: 100 }, 2: { by: '', at: 100 }, 3: { by: 'preset_vr', at: 100, claimedAt: 200 } });
+        expect(appended).toEqual([{ appid: '1', source: 'curator', curatorId: '42', skipped: 'dedupe' }]);
+    });
+
+    test('a swipe logs it too, a list job and a DLC do not', async () => {
+        const owners = { 1: { by: 'preset_vr', at: 100 } };
+        const mi = await drainOwned({ id: 'job_mi', type: 'mi', curatorId: 'mi', status: 'pending', appids: ['1'],
+            meta: { 1: { ts: 1, bundle: 'bundle_9' } } }, owners);
+        expect(mi.appended).toEqual([{ appid: '1', source: 'mi', curatorId: 'bundle_9', skipped: 'dedupe' }]);
+        const list = await drainOwned({ id: 'jp', type: 'preset', curatorId: 'preset_iap', presetKey: 'iap',
+            status: 'pending', appids: ['1'] }, owners);
+        expect(list.appended).toEqual([]);
+        // Its game '5' went red after `since`, so the DLC is no orphan.
+        const asked = [];
+        const dlc = await drainOwned({ id: 'jd', type: 'dlc', curatorId: 'dlc_5', dlcOf: '5', since: 0,
+            status: 'pending', appids: ['1'] }, owners, ignoredOf(['1', '5']),
+        { lastIgnoredAt: async () => 10, ownerOf: async (appid) => { asked.push(appid); return owners[appid]; } });
+        expect(dlc.appended).toEqual([]);
+        expect(asked).toEqual([]);
+    });
+
+    test('a game another job wanted after the list was queued stays', async () => {
+        const job = { id: 'jp', type: 'preset', curatorId: 'preset_vr', presetKey: 'vr',
+            status: 'pending', appids: ['-7', '-8'], removals: 2, snapshotTs: 500 };
+        const { unposts } = await drainOwned(job,
+            { 7: { by: 'preset_vr', at: 100, claimedAt: 600 }, 8: { by: 'preset_vr', at: 100, claimedAt: 400 } });
+        expect(unposts).toEqual(['8']);
     });
 });
 
@@ -3256,6 +3431,33 @@ test.describe('CuratorQueueDrainer bundles (unit)', () => {
         expect(events).toEqual(['post 10', 'mark sub_9']);
     });
 
+    test('the mark of a finished bundle names its games on the Steam list: landed, already there, with their reasons', async () => {
+        const Drainer = loadDrainerClass();
+        const job = { id: 'jb', type: 'bundle', curatorId: 'bundle_5', status: 'pending', appids: ['10', '20', '30'],
+            meta: { 10: { reason: 2 }, 20: { reason: 2 }, 30: { reason: 2 } }, addedAt: 1 };
+        let cursor = 0;
+        let removed = false;
+        let marked = null;
+        const userdata = ignoredOf(['20'], 0);
+        userdata.owned = new Set(['30']);
+        const d = new Drainer({
+            store: {
+                getQueue: async () => (removed ? [] : [{ ...job }]),
+                getCursor: async () => cursor,
+                setCursor: async (id, c) => { cursor = c; },
+                removeIfDrained: async () => { removed = true; return true; },
+                markBundleDone: async (j, ignored) => { marked = ignored; },
+            },
+            api: { ignore: async () => ({ ok: true }) },
+            gate: { reserve: async () => ({ ok: true }) },
+            fetchUserdata: async () => userdata,
+            ownerId: 't1',
+        });
+        await d._drainJob(job);
+        // 30 is owned: skipped, so not ignored.
+        expect(marked).toEqual({ 10: 2, 20: 0 });
+    });
+
     test('a landed rollback takes the mark off every bundle with that game', async () => {
         const Drainer = loadDrainerClass();
         const job = { id: 'job_mi_undo', type: 'miundo', curatorId: 'miundo', status: 'pending', appids: ['10'],
@@ -3501,7 +3703,7 @@ test.describe('CuratorQueueDrainer: an entry changed under a pass (unit)', () =>
     test('a swipe taken back while its POST is out is rolled back for real, as before', async () => {
         const { d, seen, job } = rig(swipe(0), { inPost: (q) => setMeta(q, '10', { cancelled: true }) });
         await d._drainJob(job);
-        expect(seen.undos).toEqual([{ appid: '10' }]);
+        expect(seen.undos).toEqual([{ appid: '10', name: 'G' }]);
         expect(seen.swipes).toEqual([]);
     });
 
@@ -3721,5 +3923,177 @@ test.describe('CuratorQueueDrainer — an automated ignore after the user\'s own
         let at = 0;
         const out = await pass(shot(), async () => at, () => { at = Date.now(); });
         expect(out).toMatchObject({ ...nothingSent, slots: 1 });
+    });
+});
+
+// A game's DLCs follow its ignore or rollback (src/dlc.js), and only where the
+// game went: a DLC whose game was skipped, went blue or stayed on the list is
+// stepped over ('parent').
+test.describe('CuratorQueueDrainer — DLCs that follow their game (unit)', () => {
+    const F = (dlc, game) => dlc + '>' + game;
+    // `reasons`: the account's ignore list, appid → reason. `owned`: library games.
+    async function run(job, { reasons = {}, owned = [], loggedAt = {}, undoneAt = {} } = {}) {
+        const Drainer = loadDrainerClass();
+        const ignored = new Map(Object.entries(reasons));
+        ignored.wishlist = new Set();
+        ignored.owned = new Set(owned);
+        let cursor = 0;
+        let removed = false;
+        const out = { posts: [], unposts: [], appended: [], stats: [], counted: 0, saved: [], follows: [], followedAt: [], unfollows: [] };
+        const store = {
+            getQueue: async () => (removed ? [] : [{ ...job }]),
+            holdsLock: async () => true,
+            getCursor: async () => cursor,
+            setCursor: async (id, c) => { cursor = c; },
+            renewLock: async () => {},
+            removeJob: async () => { removed = true; },
+            removeIfDrained: async () => { removed = true; return true; },
+        };
+        const d = new Drainer({
+            store,
+            api: {
+                ignore: async (appid, reason) => { out.posts.push([appid, reason]); return { ok: true }; },
+                unignore: async (appid) => { out.unposts.push(appid); return { ok: true }; },
+            },
+            gate: { reserve: async () => ({ ok: true }) },
+            fetchUserdata: async () => ignored,
+            stats: {
+                save: async (name, reason, appid) => { out.stats.push(appid); },
+                bumpCount: async () => { out.counted++; },
+                saveJob: async (j) => { out.saved.push(j.id); },
+            },
+            log: {
+                append: async (entry) => { out.appended.push(entry); if (!entry.skipped) loggedAt[entry.appid] = Date.now(); },
+                markUndone: async (appid) => { undoneAt[appid] = Date.now(); return []; },
+                lastIgnoredAt: async (appid) => loggedAt[appid] || 0,
+                lastUndoneAt: async (appid) => undoneAt[appid] || 0,
+                wasReIgnoredAfter: async () => false,
+            },
+            dlc: {
+                follow: async (game, name, at) => { out.follows.push([game, name]); out.followedAt.push(at); },
+                unfollow: async (game, name) => { out.unfollows.push([game, name]); },
+            },
+            ownerId: 't1',
+        });
+        await d._drainJob(job);
+        return Object.assign(out, { cursor, removed });
+    }
+
+    test('a red swipe takes its DLCs, a blue one leaves them, and a DLC lands logged with its game', async () => {
+        const since = Date.now() - 1;
+        const out = await run({
+            id: 'job_mi', curatorId: 'mi', type: 'mi', status: 'pending', appids: ['10', '11', '20'],
+            meta: { 10: { name: 'A', reason: 0 }, 11: { name: 'B', reason: 2 },
+                20: { name: '', reason: 0, ts: since, since, dlcOf: '10' } },
+        });
+        expect(out.posts).toEqual([['10', 0], ['11', 2], ['20', 0]]);
+        expect(out.follows).toEqual([['10', 'A']]);
+        // The DLC is counted and logged, and stays out of Last Ignored.
+        expect(out.stats).toEqual(['10', '11']);
+        expect(out.counted).toBe(1);
+        expect(out.appended[2]).toEqual({ appid: '20', source: 'mi', dlcOf: '10' });
+    });
+
+    test('a DLC whose game went blue, or was not ignored since, stays', async () => {
+        const now = Date.now();
+        const out = await run({
+            id: 'job_mi', curatorId: 'mi', type: 'mi', status: 'pending', appids: ['20', '21'],
+            meta: { 20: { name: '', reason: 0, ts: now, since: now, dlcOf: '10' },
+                21: { name: '', reason: 0, ts: now, since: now - 1000, dlcOf: '11' } },
+        }, { reasons: { 11: 2 }, loggedAt: { 10: now - 5000, 11: now } });
+        expect(out.posts).toEqual([]);
+        expect(out.appended).toEqual([]);
+        expect(out.cursor).toBe(2);
+    });
+
+    test('a DLC follows a game the list finds ignored already, unless the read predates its rollback', async () => {
+        const now = Date.now();
+        const out = await run({
+            id: 'j1', type: 'preset', curatorId: 'preset_ai_2025', presetKey: 'ai_2025', status: 'pending',
+            addedAt: now, appids: ['10', F('20', '10'), F('21', '11')],
+        }, { reasons: { 10: 0, 11: 0 }, loggedAt: { 10: now - 60000 }, undoneAt: { 11: now } });
+        expect(out.posts).toEqual([['20', 0]]);
+        expect(out.appended).toEqual([
+            { appid: '20', source: 'curator', curatorId: 'preset_ai_2025', dlcOf: '10' },
+        ]);
+    });
+
+    test('in a list, the DLCs of a game sent go with it, and those of an owned game stay', async () => {
+        const out = await run({
+            id: 'j1', type: 'preset', curatorId: 'preset_ai_2025', presetKey: 'ai_2025', status: 'pending',
+            addedAt: Date.now() - 1, appids: ['10', F('20', '10'), '11', F('21', '11')],
+        }, { owned: ['11'] });
+        expect(out.posts).toEqual([['10', 0], ['20', 0]]);
+        expect(out.appended).toEqual([
+            { appid: '10', source: 'curator', curatorId: 'preset_ai_2025' },
+            { appid: '20', source: 'curator', curatorId: 'preset_ai_2025', dlcOf: '10' },
+        ]);
+        expect(out.follows).toEqual([]);
+    });
+
+    test('a red bundle game takes its DLCs, a blue one leaves them', async () => {
+        const out = await run({
+            id: 'job_bundle_1', type: 'bundle', curatorId: 'bundle_1', status: 'pending', appids: ['10', '11'],
+            meta: { 10: { reason: 0, name: 'A' }, 11: { reason: 2, name: 'B' } },
+        });
+        expect(out.follows).toEqual([['10', 'A']]);
+    });
+
+    test('a picked recolor turns a blue game red with no count or log entry, and a red one is passed', async () => {
+        const out = await run({
+            id: 'job_dlcs_1', type: 'bundle', curatorId: 'dlcs_1', pick: 'dlc', noFollow: true, status: 'pending',
+            appids: ['10', '11', '12'],
+            meta: { 10: { reason: 0, name: 'A', recolor: true }, 11: { reason: 0, name: 'B', recolor: true },
+                12: { reason: 0, name: 'C', recolor: true } },
+        }, { reasons: { 10: 2, 11: 0 } });
+        expect(out.posts).toEqual([['10', 0], ['12', 0]]);
+        expect(out.counted).toBe(1);
+        expect(out.appended).toEqual([{ appid: '12', source: 'curator', curatorId: 'dlcs_1' }]);
+        // The job lists the game's DLCs itself: none follow.
+        expect(out.follows).toEqual([]);
+    });
+
+    test('a picked recolor without noFollow takes the DLCs of a blue game turned red, once, from its logged ignore', async () => {
+        const out = await run({
+            id: 'job_bundle_3', type: 'bundle', curatorId: 'bundle_3', pick: 'bundle_all', status: 'pending',
+            appids: ['10', '11', '12'],
+            meta: { 10: { reason: 0, name: 'A', recolor: true }, 11: { reason: 0, name: 'B', recolor: true },
+                12: { reason: 2, name: 'C', recolor: true } },
+        }, { reasons: { 10: 2, 11: 0, 12: 0 }, loggedAt: { 10: 1234 } });
+        // 11 is red already and needs no POST. 12 turns blue.
+        expect(out.posts).toEqual([['10', 0], ['12', 2]]);
+        expect(out.follows).toEqual([['10', 'A']]);
+        // A recolor writes no log entry, so the DLCs date from the game's first ignore.
+        expect(out.followedAt).toEqual([1234]);
+        expect(out.appended).toEqual([]);
+    });
+
+    test('a pick that keeps Played Elsewhere passes a blue game', async () => {
+        const out = await run({
+            id: 'job_bundle_2', type: 'bundle', curatorId: 'bundle_2', pick: 'bundle_keep_played', status: 'pending',
+            appids: ['10', '11'], meta: { 10: { reason: 0, name: 'A' }, 11: { reason: 0, name: 'B' } },
+        }, { reasons: { 10: 2 } });
+        expect(out.posts).toEqual([['11', 0]]);
+    });
+
+    test('a solo un-ignore takes the DLCs off, but not a blue DLC or one whose game stays', async () => {
+        const ts = Date.now();
+        const out = await run({
+            id: 'job_miundo', curatorId: 'miundo', type: 'miundo', status: 'pending', appids: ['10', '20', '21', '22'],
+            meta: { 10: { ts, name: 'A' }, 20: { ts, dlcOf: '10' }, 21: { ts, dlcOf: '11' }, 22: { ts, dlcOf: '10' } },
+        }, { reasons: { 10: 0, 11: 0, 20: 0, 21: 0, 22: 2 } });
+        expect(out.unposts).toEqual(['10', '20']);
+        expect(out.unfollows).toEqual([['10', 'A']]);
+    });
+
+    test('a job of DLCs drains like a list, and leaves no history entry', async () => {
+        const out = await run({
+            id: 'job_dlc_10_1', type: 'dlc', curatorId: 'dlc_10', curatorName: 'A', dlcOf: '10',
+            since: Date.now() - 1, status: 'pending', appids: ['20', '21'],
+        }, { loggedAt: { 10: Date.now() } });
+        expect(out.posts).toEqual([['20', 0], ['21', 0]]);
+        expect(out.appended[0]).toEqual({ appid: '20', source: 'curator', curatorId: 'dlc_10', dlcOf: '10' });
+        expect(out.removed).toBe(true);
+        expect(out.saved).toEqual([]);
     });
 });

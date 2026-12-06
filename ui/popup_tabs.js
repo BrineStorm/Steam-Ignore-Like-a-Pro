@@ -3,16 +3,17 @@
     'use strict';
 
     // The tab line under the gesture card and the panel that drops down under
-    // it: the AI filters, the language and the settings. One tab is open at a time,
-    // or none: a click on the open tab folds the panel away. Nothing in the
+    // it with the AI filters. The tab is open or not: a click on the open tab
+    // folds the panel away. Nothing in the
     // panel appears or goes in one frame. Opening grows the panel from nothing,
     // closing shrinks it to nothing with its content still drawn, a switch
     // fades the old pane out before the new one fades in while the height
     // follows. Web Animations rather than CSS, so Firefox, which cannot animate
     // to `auto`, gets the same motion. The panel clips while it moves, so no
     // scrollbar shows. The lists button in the line's left corner has its own
-    // controller (ui/popup_presets.js) and shares only the tooltip. The two
-    // drawers (the queue, the lists) slide with slideDrawer below.
+    // controller (ui/popup_presets.js) and shares only the tooltip, as does
+    // the gear, which slides the settings screen in (SettingsView below). The
+    // two drawers (the queue, the lists) slide with slideDrawer below.
 
     const t = window.ILAP.t;
 
@@ -45,7 +46,7 @@
         return s.charAt(0) + s.slice(1).toLocaleLowerCase(lang);
     }
 
-    // The language tab's code: the primary subtag only (pt-BR -> PT, zh-TW ->
+    // The gear's language code: the primary subtag only (pt-BR -> PT, zh-TW ->
     // ZH). es-419 is the one exception, as ES is already Spain's.
     const langCode = (lang) => lang === 'es-419' ? 'LA'
         : String(lang || 'en').split('-')[0].toUpperCase();
@@ -83,6 +84,7 @@
         Z: { a: 5.88, l: 0.39, r: 5.5, d: 'M0.39 16.5V15.03L3.08 7.14H0.52V5.5H5.47V6.87L2.74 14.86H5.5V16.5Z' },
     };
     const LETTER_GAP = 1.2;
+    // Cropped to the capitals' band (5 to 17), at the svg's height.
     function drawCode(svg, code) {
         let pen = null, right = 0, paths = '';
         for (const ch of code) {
@@ -93,8 +95,9 @@
             right = pen + g.r;
             pen += g.a + LETTER_GAP;
         }
-        svg.setAttribute('viewBox', `0 0 ${right.toFixed(2)} 22`);
-        svg.setAttribute('width', right.toFixed(2));
+        const h = Number(svg.getAttribute('height')) || 12;
+        svg.setAttribute('viewBox', `0 5 ${right.toFixed(2)} 12`);
+        svg.setAttribute('width', (right * h / 12).toFixed(2));
         svg.innerHTML = paths;
     }
 
@@ -119,22 +122,29 @@
             // click stops at its next await.
             this._seq = 0;
             this._resizeAnim = null;
+            // The tab whose pane is still being filled. A click on it again
+            // leaves it opening: on a busy machine the fill takes long enough
+            // that a second click would shut it before it showed.
+            this._opening = null;
             if (!this.bar) return;
             this.bar.addEventListener('click', (e) => {
                 if (!e.isTrusted) return;
                 const tab = e.target.closest('[role="tab"]');
-                if (tab) this.select(tab.dataset.tab === this.current ? null : tab.dataset.tab);
+                if (!tab || tab.dataset.tab === this._opening) return;
+                this.select(tab.dataset.tab === this.current ? null : tab.dataset.tab);
             });
-            // Arrows, Home and End move along the line, as in any tablist.
-            // Enter and Space press the focused tab like a button.
-            this.bar.addEventListener('keydown', (e) => {
-                const i = this.tabs.indexOf(e.target);
+            // Every button of the line is a Tab stop, and arrows, Home and End
+            // move along all of them (lists, the tabs, the gear). Enter and
+            // Space press the focused one like a button.
+            this.line.addEventListener('keydown', (e) => {
+                const btns = Array.from(this.line.querySelectorAll('.tab')).filter(b => !b.disabled && b.offsetParent);
+                const i = btns.indexOf(e.target);
                 if (i < 0) return;
-                const n = this.tabs.length;
+                const n = btns.length;
                 const to = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
                 if (to === undefined) return;
                 e.preventDefault();
-                this.tabs[to].focus();
+                btns[to].focus();
             });
             // The buttons are glyphs, so keyboard focus shows the name as hover does.
             const hideTip = () => this.tip && this.tip.classList.remove('show');
@@ -155,20 +165,16 @@
         // Names in the panel's language: the tooltip and what a screen reader says.
         relabel() {
             const lang = window.ILAP.i18n.getLang();
-            const names = {
-                ai: t('ai_tab_tip'),
-                lang: t('language').replace(/\s*[:：]\s*$/, ''),
-                settings: sentenceCase(t('settings'), lang),
-            };
+            const names = { ai: t('ai_tab_tip'), tags: t('tags_tab_tip') };
             this.tabs.forEach(tab => tab.setAttribute('aria-label', names[tab.dataset.tab] || ''));
             const lists = this.root.getElementById('lists-btn');
             if (lists) lists.setAttribute('aria-label', t('presets_title'));
             const queue = this.root.getElementById('queue-btn');
             if (queue) queue.setAttribute('aria-label', t('ignore_queue'));
-            const code = this.root.getElementById('lang-code');
-            if (code) code.textContent = langCode(lang);
-            const glyph = this.root.getElementById('lang-glyph');
-            if (glyph) drawCode(glyph, langCode(lang));
+            const gear = this.root.getElementById('settings-btn');
+            if (gear) gear.setAttribute('aria-label', sentenceCase(t('settings'), lang));
+            const code = this.root.getElementById('gear-code');
+            if (code) drawCode(code, langCode(lang));
         }
 
         // The tooltip stands over its button's middle, kept inside the line.
@@ -209,13 +215,10 @@
             this._mark();
         }
 
-        // aria-selected and the roving tab stop: the open tab, or the first
-        // one with none open. The open tab's underline is its own (popup.css).
+        // aria-selected on the open tab. The open tab's underline is its own (popup.css).
         _mark() {
-            this.tabs.forEach((tab, i) => {
-                const on = tab.dataset.tab === this.current;
-                tab.setAttribute('aria-selected', String(on));
-                tab.tabIndex = on || (!this.current && i === 0) ? 0 : -1;
+            this.tabs.forEach((tab) => {
+                tab.setAttribute('aria-selected', String(tab.dataset.tab === this.current));
             });
             const i = this.tabs.indexOf(this._tab(this.current));
             if (i >= 0) this.panel.setAttribute('aria-labelledby', this.tabs[i].id);
@@ -229,6 +232,7 @@
             remember(name);
             const left = this.current;
             this.current = name;
+            this._opening = name;
             this._mark();
             if (left) this.onLeave(left);
             // By the DOM, not by name: a switch cut short leaves the pane it
@@ -257,6 +261,7 @@
             }
             await filled;
             if (!still()) return;
+            this._opening = null;
             await this.resize(() => { this.panel.style.height = ''; showOnly(); }, { fadeIn: this._pane(name) });
         }
 
@@ -271,6 +276,7 @@
             remember('');
             const left = this.current;
             this.current = null;
+            this._opening = null;
             this._mark();
             if (left) this.onLeave(left);
             this.panel.querySelectorAll('.tab-pane').forEach(p => {
@@ -302,6 +308,274 @@
                 if (anim !== this._resizeAnim) return;
                 this._resizeAnim = null;
                 p.classList.remove('moving');
+            });
+        }
+    }
+
+    // The settings screen (#settings-layer). open() slides the panel's content
+    // out to the left and the screen in from the right while the panel's
+    // height goes from the one to the other. close(), the arrow and Escape
+    // slide it back, and a reversal mid-way runs back from where it stands.
+    // Under reduced motion it switches at once. While the screen is in, the
+    // panel is as tall as the screen and follows it as that changes, a new
+    // language say: nothing in it scrolls. The screen has two pages under its
+    // own tab line, each switch pushing the new page in as the old one fades.
+    const VIEW_MS = 360;
+    const PAGE_MS = 240;
+    const PUSH = 48;
+    const EASE = 'cubic-bezier(.22, .8, .24, 1)';
+
+    class SettingsView {
+        // `opts.onOpen()`: fills the screen before it slides in. May return a promise.
+        // `opts.onClose()`: the screen started back out.
+        constructor(root, opts) {
+            this.root = root;
+            this.onOpen = (opts && opts.onOpen) || (() => {});
+            this.onClose = (opts && opts.onClose) || (() => {});
+            this.panel = root.getElementById('popup-root');
+            this.layer = root.getElementById('settings-layer');
+            this.gear = root.getElementById('settings-btn');
+            this.back = root.getElementById('settings-back');
+            this.bar = root.getElementById('set-tabs');
+            this.tabs = this.bar ? Array.from(this.bar.querySelectorAll('[role="tab"]')) : [];
+            this.isOpen = false;
+            this.page = 'gen';
+            this._seq = 0;
+            this._anims = [];
+            this._settle = null;
+            this._fitAnim = null;
+            this._pageAnims = [];
+            if (!this.panel || !this.layer) return;
+            this.gear.addEventListener('click', (e) => { if (e.isTrusted) this.open(); });
+            this.back.addEventListener('click', (e) => { if (e.isTrusted) this.close(); });
+            this.layer.addEventListener('keydown', (e) => {
+                if (e.key !== 'Escape' || !this.isOpen) return;
+                e.preventDefault();
+                e.stopPropagation();
+                this.close();
+            });
+            this.bar.addEventListener('click', (e) => {
+                const tab = e.isTrusted && e.target.closest('[role="tab"]');
+                if (tab) this.select(tab.dataset.page);
+            });
+            // Both tabs are Tab stops. Arrows, Home and End move along the two
+            // and open the one they reach, as the pages are cheap to show.
+            this.bar.addEventListener('keydown', (e) => {
+                const i = this.tabs.indexOf(e.target);
+                if (i < 0) return;
+                const n = this.tabs.length;
+                const to = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+                if (to === undefined) return;
+                e.preventDefault();
+                this.tabs[to].focus();
+                this.select(this.tabs[to].dataset.page);
+            });
+            if (typeof ResizeObserver === 'function') {
+                new ResizeObserver(() => this._fit()).observe(this.layer);
+            }
+            this.relabel();
+        }
+
+        relabel() {
+            const lang = window.ILAP.i18n.getLang();
+            const names = {
+                gen: sentenceCase(t('settings'), lang),
+                lang: t('language').replace(/\s*[:：]\s*$/, ''),
+            };
+            this.tabs.forEach(tab => { tab.textContent = names[tab.dataset.page] || ''; });
+            if (this.back) this.back.setAttribute('aria-label', t('back'));
+        }
+
+        // Every motion of the slide, so a reversal can turn them all round.
+        _main() { return Array.from(this.panel.children).filter(el => el !== this.layer); }
+        // The panel's height with the screen in: the screen's, unrounded so
+        // nothing sticks out by a fraction, and the panel's frame.
+        _height() {
+            const s = getComputedStyle(this.panel);
+            return this.layer.getBoundingClientRect().height
+                + parseFloat(s.borderTopWidth) + parseFloat(s.borderBottomWidth);
+        }
+
+        async open() {
+            if (this.isOpen) return;
+            this.isOpen = true;
+            const seq = ++this._seq;
+            // A throw from onOpen is caught too, so the gear never stays dead.
+            await Promise.resolve().then(() => this.onOpen()).catch(() => {});
+            if (seq !== this._seq) return;
+            // Turned round on its way out, the screen comes back on its page.
+            if (!this._anims.length) this._showPage('gen');
+            this._slide(true);
+        }
+
+        close() {
+            if (!this.isOpen) return;
+            this.isOpen = false;
+            this._seq++;
+            this.onClose();
+            // Still filling, so nothing has moved yet.
+            if (this.layer.hidden && !this._anims.length) return;
+            this._slide(false);
+        }
+
+        _slide(open) {
+            const p = this.panel;
+            const layer = this.layer;
+            const main = this._main();
+            if (this._fitAnim) { this._fitAnim.cancel(); this._fitAnim = null; }
+            const settle = open ? () => this._settleIn() : () => this._settleOut();
+            if (this._anims.length) {
+                // Turned round mid-way: every motion runs back from where it stands.
+                this._settle = settle;
+                this._anims.forEach(a => a.reverse());
+                main.forEach(el => { el.inert = open; });
+                (open ? this.back : this.gear).focus({ preventScroll: true });
+                return;
+            }
+            const from = p.getBoundingClientRect().height;
+            let to;
+            if (open) {
+                // The panel's content stays where it was scrolled to in the
+                // widget, and the screen starts beside it.
+                const top = p.scrollTop;
+                p.classList.add('set-on');
+                layer.hidden = false;
+                layer.style.top = top + 'px';
+                main.forEach(el => { el.inert = true; });
+                to = this._height();
+                p.style.height = to + 'px';
+                this.back.focus({ preventScroll: true });
+            } else {
+                p.classList.remove('set-in');
+                main.forEach(el => { el.inert = false; });
+                p.style.height = '';
+                p.classList.remove('set-on');
+                to = p.getBoundingClientRect().height;
+                p.classList.add('set-on');
+                p.style.height = to + 'px';
+                this.gear.focus({ preventScroll: true });
+            }
+            this._settle = settle;
+            if (reduceMotion() || !p.animate) { this._settleNow(); return; }
+            const opts = { duration: VIEW_MS, easing: EASE, fill: 'forwards' };
+            const w = p.getBoundingClientRect().width;
+            const shift = (x) => ({ transform: `translateX(${x}px)` });
+            const out = [shift(0), shift(-w)];
+            const inn = [shift(w), shift(0)];
+            const anims = this._anims = [];
+            main.forEach(el => anims.push(el.animate(open ? out : out.slice().reverse(), opts)));
+            anims.push(layer.animate(open ? inn : inn.slice().reverse(), opts));
+            anims.push(p.animate([{ height: from + 'px' }, { height: to + 'px' }], opts));
+            Promise.all(anims.map(a => a.finished)).catch(() => {}).then(() => {
+                if (anims === this._anims) this._settleNow();
+            });
+        }
+
+        _settleNow() {
+            this._anims.forEach(a => a.cancel());
+            this._anims = [];
+            const settle = this._settle;
+            this._settle = null;
+            if (settle) settle();
+        }
+
+        _settleIn() {
+            const p = this.panel;
+            p.classList.add('set-in');
+            p.classList.remove('set-on');
+            p.scrollTop = 0;
+            this.layer.style.top = '';
+            p.style.height = this._height() + 'px';
+        }
+
+        _settleOut() {
+            const p = this.panel;
+            p.classList.remove('set-on', 'set-in');
+            p.style.height = '';
+            this.layer.hidden = true;
+            this.layer.style.top = '';
+        }
+
+        // The screen's height changed while it is in: the panel follows it.
+        _fit() {
+            if (!this.isOpen || this._anims.length || !this.panel.classList.contains('set-in')) return;
+            const p = this.panel;
+            const from = p.getBoundingClientRect().height;
+            const to = this._height();
+            if (Math.abs(from - to) < 0.5) return;
+            if (this._fitAnim) this._fitAnim.cancel();
+            p.style.height = to + 'px';
+            if (reduceMotion() || !p.animate) return;
+            p.classList.add('set-on');
+            const anim = this._fitAnim = p.animate([{ height: from + 'px' }, { height: to + 'px' }],
+                { duration: RESIZE_MS, easing: 'ease' });
+            anim.finished.catch(() => {}).then(() => {
+                if (anim !== this._fitAnim) return;
+                this._fitAnim = null;
+                p.classList.remove('set-on');
+            });
+        }
+
+        _page(name) { return this.layer.querySelector(`.set-page[data-page="${name}"]`); }
+
+        _mark() {
+            this.tabs.forEach(tab => {
+                const on = tab.dataset.page === this.page;
+                tab.setAttribute('aria-selected', String(on));
+            });
+            this.bar.dataset.page = this.page;
+        }
+
+        // At once, as the screen comes in.
+        _showPage(name) {
+            this._pageAnims.forEach(a => a.cancel());
+            this._pageAnims = [];
+            this.page = name;
+            this._mark();
+            this.layer.querySelector('.set-pages').classList.remove('moving');
+            this.layer.querySelectorAll('.set-page').forEach(pg => {
+                pg.classList.toggle('off', pg.dataset.page !== name);
+                pg.inert = false;
+            });
+        }
+
+        // The new page pushes in from the side of its tab as the old one
+        // fades the other way. Turned round mid-way, both run back.
+        select(name) {
+            if (name === this.page || !this._page(name)) return;
+            const left = this.page;
+            this.page = name;
+            this._mark();
+            // The page on its way out takes no focus, so a Tab right after
+            // the switch lands in the new one.
+            const leaving = (on) => this.layer.querySelectorAll('.set-page').forEach(pg => {
+                pg.inert = on && pg.dataset.page !== this.page;
+            });
+            leaving(true);
+            if (this._pageAnims.length) {
+                this._pageAnims.forEach(a => a.reverse());
+                return;
+            }
+            const from = this._page(left);
+            const to = this._page(name);
+            to.classList.remove('off');
+            if (reduceMotion() || !to.animate) { from.classList.add('off'); leaving(false); return; }
+            const pages = this.layer.querySelector('.set-pages');
+            const dir = this.tabs.findIndex(tb => tb.dataset.page === name) > this.tabs.findIndex(tb => tb.dataset.page === left) ? 1 : -1;
+            const at = (x, o) => ({ opacity: o, transform: `translateX(${x}px)` });
+            const opts = { duration: PAGE_MS, easing: EASE, fill: 'forwards' };
+            pages.classList.add('moving');
+            const anims = this._pageAnims = [
+                from.animate([at(0, 1), at(-PUSH * dir, 0)], opts),
+                to.animate([at(PUSH * dir, 0), at(0, 1)], opts),
+            ];
+            Promise.all(anims.map(a => a.finished)).catch(() => {}).then(() => {
+                if (anims !== this._pageAnims) return;
+                this._pageAnims = [];
+                anims.forEach(a => a.cancel());
+                pages.classList.remove('moving');
+                this.layer.querySelectorAll('.set-page').forEach(pg => pg.classList.toggle('off', pg.dataset.page !== this.page));
+                leaving(false);
             });
         }
     }
@@ -394,6 +668,10 @@
         };
     }
 
-    window.ILAP_Tabs = { create: (root, opts) => new TabBar(root, opts), slideDrawer, inWindow, fold, FOLD_MS, TAB_KEY };
+    window.ILAP_Tabs = {
+        create: (root, opts) => new TabBar(root, opts),
+        settings: (root, opts) => new SettingsView(root, opts),
+        slideDrawer, inWindow, fold, FOLD_MS, TAB_KEY,
+    };
 
 })();

@@ -144,6 +144,9 @@ test.describe('on-page widget — ignore queue window', () => {
         // The rows are read first, so the slide starts a moment after the click.
         await expect(page.locator('#lists-drawer')).toHaveClass(/open/);
         await expect(page.locator('#lists-drawer')).not.toHaveClass(/sliding/);
+        // The AI folder open, its tallest state.
+        await page.locator('#ai-pane .folder-row').click();
+        await expect(page.locator('#ai-pane .fold')).toHaveClass(/open-done/);
         const lists = page.locator('#lists-drawer .drawer-inner');
         const before = await lists.boundingBox();
         await page.locator('#queue-btn').click();
@@ -182,7 +185,7 @@ test.describe('on-page widget — ignore queue window', () => {
         await setExtensionStorage(context, { ilap_curator_queue: [job(1)] });
         await openPanel(page);
         await openQueue(page);
-        for (const tab of ['#tab-ai', '#tab-lang', '#tab-settings']) {
+        for (const tab of ['#tab-ai', '#settings-btn']) {
             await page.locator('#lists-btn').click();
             await expect(page.locator('#lists-drawer'), tab).toHaveClass(/open/);
             await expect(page.locator('#lists-drawer')).not.toHaveClass(/sliding/);
@@ -207,8 +210,8 @@ test.describe('on-page widget — ignore queue window', () => {
 
     test('a click off the widget shuts the lists\' window: the panel opens again without it, on the tab it had', async ({ page }) => {
         await openPanel(page);
-        await page.locator('#tab-settings').click();
-        await expect(page.locator('#tab-settings')).toHaveAttribute('aria-selected', 'true');
+        await page.locator('#tab-ai').click();
+        await expect(page.locator('#tab-ai')).toHaveAttribute('aria-selected', 'true');
         await page.locator('#lists-btn').click();
         await expect(page.locator('#lists-drawer')).toHaveClass(/open/);
         await expect(page.locator('#lists-drawer')).not.toHaveClass(/sliding/);
@@ -218,7 +221,7 @@ test.describe('on-page widget — ignore queue window', () => {
         await expect(page.locator('#lists-drawer')).not.toHaveClass(/open/);
         await expect(page.locator('#lists-drawer')).toBeHidden();
         await expect(page.locator('#lists-btn')).toHaveAttribute('aria-expanded', 'false');
-        await expect(page.locator('#tab-settings')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#tab-ai')).toHaveAttribute('aria-selected', 'true');
     });
 
     test('the lists button and the queue\'s icon have the open tab\'s mark while their window is out, as wide as every cell\'s', async ({ page }) => {
@@ -228,7 +231,7 @@ test.describe('on-page widget — ignore queue window', () => {
             return { w: parseFloat(s.width), opacity: s.opacity };
         }, pseudo);
         const widths = [];
-        for (const id of ['#lists-btn', '#tab-ai', '#tab-lang', '#tab-settings']) widths.push((await mark(id, '::after')).w);
+        for (const id of ['#lists-btn', '#tab-ai', '#settings-btn']) widths.push((await mark(id, '::after')).w);
         expect(Math.max(...widths) - Math.min(...widths), widths.join(', ')).toBeLessThan(0.5);
         await page.locator('#lists-btn').click();
         await expect.poll(async () => (await mark('#lists-btn', '::after')).opacity).toBe('1');

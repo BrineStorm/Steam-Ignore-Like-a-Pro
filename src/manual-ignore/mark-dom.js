@@ -94,6 +94,22 @@
         return media.filter((_, i) => areas[i] >= bestArea * 0.5);
     }
 
+    // The trailer of the game whose capsule is `host` in the top carousel of a
+    // tag page (.VideoRow), or null. It stands outside the capsule's link, in
+    // .AppVideoCtn, which the carousel keeps for every game. The box round its
+    // poster and videos is built anew for each game, so a blur on it leaves
+    // with the game.
+    function trailerOf(host) {
+        const row = host.closest('.contenthubmaincarousel .VideoRow');
+        const pane = row && row.querySelector('.AppVideoCtn');
+        if (!pane || pane.contains(host)) return null;
+        const media = pickArts(pane);
+        if (!media.some(el => el.tagName === 'VIDEO')) return null;
+        let box = media[0].parentElement;
+        while (box !== pane && !media.every(el => box.contains(el))) box = box.parentElement;
+        return box === pane ? null : box;
+    }
+
     // Blur the cover art itself: the filter rides its exact box, so an image
     // that overflows onto a sibling video is blurred where it actually renders
     // (an inset:0 overlay on the parent would miss that overhang). A capsule
@@ -106,7 +122,14 @@
     // (the Featured & Recommended main capsule), filter:blur can't touch it
     // without smearing the badge — lay a backdrop veil under the badge instead.
     // `ai`: the AI tab's own blur (AiMarks.tag).
+    // The trailer left of the capsule in the top carousel of a tag page is
+    // blurred with it, and takes no badge.
     function applyBlur(targetForBadge, appid, ai) {
+        const trailer = trailerOf(targetForBadge);
+        if (trailer) {
+            trailer.classList.add(ai ? 'ilap-ai-blur' : 'ilap-ignored-blur');
+            trailer.dataset[ai ? 'ilapAiBlur' : 'ilapBlur'] = appid;
+        }
         if (hasOwnCoverBackground(targetForBadge)) {
             applyBackdrop(targetForBadge, appid, ai);
             return;
@@ -117,5 +140,5 @@
         }
     }
 
-    window.ILAP.ManualIgnore.MarkDom = { fadeOut, sharpen, sizeToCapsule, ensurePositioning, applyBlur };
+    window.ILAP.ManualIgnore.MarkDom = { fadeOut, sharpen, sizeToCapsule, ensurePositioning, applyBlur, trailerOf };
 })();

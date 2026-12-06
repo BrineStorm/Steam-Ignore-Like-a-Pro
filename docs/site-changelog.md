@@ -5,9 +5,26 @@ version heading, newest first, followed by plain bullets. A plain line before th
 bullets becomes that release's one-line lede. Bullets are one line each, with no
 markdown inside.
 
+## 1.4.1
+- Auto-update for built-in lists. A ⟳ button on a list's row runs the list by itself after each extension update that changes it, and a run also un-ignores the games an update dropped from the list.
+- Ignoring a game also ignores its DLCs, and un-ignoring the game brings them back. Already Played games keep their DLCs, and a setting turns this off.
+- A new Tags tab does for the Steam tags you pick what the AI tab does for AI games. It marks the games with those tags among their top tags, blurs their covers or adds them to the ignore queue as you browse.
+- The Max AI filter level does all that High does and also runs every built-in AI list, one at a time. A lower level takes these tasks off the queue.
+- An Add to ignore queue button on a DLC's or a bundle's store page queues all the game's DLCs or the whole bundle, with or without the Already Played games. The ignore queue names each such task with its game or bundle.
+- Each level of the AI and Tags filters shows its key points when you hover its name for 1.75 seconds.
+- A third switch on the AI tab keeps the games whose developer removed the AI disclosure out of the filter and the AI lists.
+- The built-in lists sit in folders that open in place, the AI years too.
+- A new built-in list, Overpriced games, has the games whose regular price on Steam is €100 or more.
+- Demos of AI games count as AI games on every AI filter level and in the AI lists.
+- Lesser-known bad games now includes the Early Access games whose developers made no update for over 2 years, by Steam's note on their page.
+- An ignore swipe leaves a short glowing trail along its path, and an un-ignore gesture draws a green outline.
+- The gear slides in the settings on their own screen, with every section open and a Language page. The gear shows the current language code.
+- After an update a blue dot marks the gear, the AI tab and the new settings inside, and goes once you have opened the menu.
+- On a tag page's top carousel, an ignored or AI game's trailer is blurred along with its capsule.
+- Fixed the AI shot on a tag page's top carousel hitting the trailer. It now hits the game's capsule.
+
 ## 1.4.0
-- New name, Steam Ignore Like a Pro — AI Filter & Mass Ignore.
-- The AI tab's filter level flags AI games across the store the way Steam flags a game in your library, blurs their covers or adds them to the ignore queue as you browse. The flag says how a game uses AI when that is known, and an AI game's own page shows the developers' AI disclosure near the top, or says that the game was marked as AI by hand. A game stays in the AI lists after its developer removes the disclosure, and the flag's tooltip on its page says so. Low is the default level.
+- Added an AI tab with a four-level filter that flags AI games across the store, blurs their covers or ignores them automatically with a short animation as you browse.
 - Ignore developers and publishers with a button by their name on a game page or a swipe over their link.
 - Four new built-in lists, Known bad games, Lesser-known bad games, Invasive EULA terms and EULA can change at any time, and Kernel access in place of kernel-level anti-cheat.
 - A built-in list you already ran shows a blue dot once an update changes it.

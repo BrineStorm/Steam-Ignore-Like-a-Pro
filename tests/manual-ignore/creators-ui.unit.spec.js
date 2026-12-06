@@ -57,6 +57,24 @@ test.describe('ManualIgnore — creator links (unit)', () => {
         expect(calls.reads).toBe(1);
     });
 
+    test('taking a creator back hides its "ignored" toast, and only its own', async () => {
+        const state = { mirror: { ignored: {}, followed: [] } };
+        const hidden = [];
+        const { control } = loadControl(state, {
+            toast: (key, params) => () => hidden.push(params && params.name),
+        });
+        await control.refresh();
+        await control.request({ link: link('/developer/8floor', '8floor'), ignore: true });
+        state.mirror.ignored['33019580'] = '8floor';
+        state.mirror.ignored['4'] = 'Valve';
+        await control.refresh();
+        control.byPath.set('developer/valve', '4');
+        await control.request({ link: link('/developer/valve', 'Valve'), ignore: false });
+        expect(hidden).toEqual([]);
+        await control.request({ link: link('/developer/8floor', '8floor'), ignore: false });
+        expect(hidden).toEqual(['8floor']);
+    });
+
     test('a followed creator is refused with a word, an ignored one is left as it is', async () => {
         const { control, calls } = loadControl({ mirror: { ignored: { 4: 'Valve' }, followed: ['33019580'] } });
         await control.refresh();

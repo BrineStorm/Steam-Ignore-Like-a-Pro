@@ -39,18 +39,21 @@
     const t = window.ILAP.t;
 
     class BadgeFactory {
-        // `auto`: the AI tab's HIGH level ignored the game (its crossed AI mark
-        // is AiMarks', in the capsule's corner).
-        static create(appid, typeClass, reason, iconUrl, auto) {
+        // `auto`: a browsing switch ignored the game, 'ai' for the AI tab's HIGH
+        // level (its crossed AI mark is AiMarks', in the capsule's corner) and
+        // 'tag' for the Tags tab's.
+        static create(appid, typeClass, reason, auto) {
             const overlay = document.createElement('div');
             overlay.className = `ilap-ignored-overlay ${typeClass}` + (auto ? ' ilap-ignored-auto' : '');
             overlay.dataset.ilapAppid = appid;
+            // Its words' language, for the uppercase of the label (Turkish
+            // dotted i, Greek accents).
+            overlay.lang = window.ILAP.i18n.getLang();
+            // The key of its words on hover (FloatTip), and of its label, for relabel.
+            overlay.dataset.ilapTipKey = reason === 2 ? 'ignored_already_played_applied_by' : 'ignore_applied_by';
+            if (auto === 'tag') overlay.dataset.ilapLabel = 'badge_ignored_tag';
 
-            let tooltipText = t('ignore_applied_by');
-            if (reason === 2) {
-                overlay.style.backgroundColor = '#4072CB';
-                tooltipText = t('ignored_already_played_applied_by');
-            }
+            if (reason === 2) overlay.style.backgroundColor = '#4072CB';
 
             // A game's badge keeps its click from the link under it (the click is
             // the un-ignore, main.js onBadge). A finished bundle's badge has no
@@ -62,19 +65,22 @@
                 });
             }
 
-            const safeIconUrl = Sanitizer.escapeHTML(iconUrl);
-            const safeText = Sanitizer.escapeHTML(tooltipText);
+            // A game the Tags tab ignored says so in the panel's language. Every
+            // other badge reads IGNORED.
+            const label = auto === 'tag' ? Sanitizer.escapeHTML(t('badge_ignored_tag')) : 'IGNORED';
 
-            overlay.innerHTML = `
-                IGNORED
-                <div class="ilap-tooltip">
-                    <div style="display: flex; align-items: center; gap: 6px; white-space: nowrap;">
-                        <span>${safeText}</span>
-                        <img src="${safeIconUrl}" style="width: 16px; height: 16px; vertical-align: middle;">
-                    </div>
-                </div>
-            `;
+            overlay.innerHTML = `<span class="ilap-badge-label">${label}</span>`;
             return overlay;
+        }
+
+        // The badges on the page in the panel's language, once it changes.
+        static relabel() {
+            const lang = window.ILAP.i18n.getLang();
+            for (const overlay of document.querySelectorAll('.ilap-ignored-overlay[data-ilap-tip-key]')) {
+                overlay.lang = lang;
+                const label = overlay.querySelector('.ilap-badge-label');
+                if (label && overlay.dataset.ilapLabel) label.textContent = t(overlay.dataset.ilapLabel);
+            }
         }
     }
 
@@ -82,17 +88,17 @@
         //   strategies  where a link's capsule is (containers.js)
         //   detector    DuplicateDetector
         //   classes     BADGE_CLASSES (containers.js)
-        //   resources   the badge icon's URL
+        //   tips        FloatTip, the badge's words on hover
         //   maskConfig  { isEnabled() }: the blur over a badged cover
         //   aiMarks     the crossed AI mark that goes on and off with an auto badge (ai-marks.js)
         constructor(deps) {
-            for (const dep of ['strategies', 'detector', 'classes', 'resources', 'maskConfig', 'aiMarks']) {
+            for (const dep of ['strategies', 'detector', 'classes', 'tips', 'maskConfig', 'aiMarks']) {
                 if (!deps || !deps[dep]) throw new TypeError('[ILAP] BadgeRenderer needs deps.' + dep);
             }
             this.strategies = deps.strategies;
             this.detector = deps.detector;
             this.badgeClasses = deps.classes;
-            this.resources = deps.resources;
+            this.tips = deps.tips;
             this.maskConfig = deps.maskConfig;
             this.aiMarks = deps.aiMarks;
         }
@@ -107,6 +113,8 @@
             if (this.detector.isBadgeNearby(element, appid)) {
                 const markEl = element.tagName === 'IMG' ? element.parentElement : element;
                 markEl.dataset.ilapState = 'processed';
+                // The game whose badge it defers to: unrender frees it with that badge.
+                markEl.dataset.ilapNear = appid;
                 return;
             }
 
@@ -114,14 +122,13 @@
             targetForBadge.dataset.ilapState = 'processing';
 
             const variantClass = this._getVariantClass(type);
-            const iconUrl = this.resources.getIconUrl('icon16.png'); 
-            
-            const badge = BadgeFactory.create(appid, variantClass, reason, iconUrl, auto);
+            const badge = BadgeFactory.create(appid, variantClass, reason, auto);
+            this.tips.watch();
             
             ensurePositioning(targetForBadge);
             targetForBadge.appendChild(badge);
             sizeToCapsule(badge, targetForBadge);
-            if (auto) this.aiMarks.cross(targetForBadge, appid);
+            if (auto && auto !== 'tag') this.aiMarks.cross(targetForBadge, appid);
 
             if (this.maskConfig.isEnabled()) {
                 applyBlur(targetForBadge, appid);
@@ -146,6 +153,13 @@
                     delete host.dataset.ilapState;
                     if (host.dataset.ilapIgnoreId === appid) delete host.dataset.ilapIgnoreId;
                 }
+            });
+            // A capsule that skipped its own badge for one of these paints on the
+            // next pass. Kept, it would stay bare once the master switch is back
+            // on, wherever that badge does not return to the same place.
+            document.querySelectorAll(`[data-ilap-near="${appid}"]`).forEach(el => {
+                delete el.dataset.ilapState;
+                delete el.dataset.ilapNear;
             });
             // The cover sharpens as the badge fades.
             document.querySelectorAll(`.ilap-ignored-blur[data-ilap-blur="${appid}"]`).forEach(el => {
@@ -267,7 +281,7 @@
             if (!e.isTrusted || !e.target.closest) return;
             // A mark swapped or taken off under the pointer sends no mouseout.
             if (this.flag && !this.flag.isConnected) this.hide();
-            const flag = e.target.closest('[data-ilap-tint] > .ds_ignored_flag, .ilap-ai-tag, [data-ilap-tip]');
+            const flag = e.target.closest('[data-ilap-tint] > .ds_ignored_flag, .ilap-ai-tag, [data-ilap-tip], .ilap-ignored-overlay[data-ilap-tip-key]');
             if (flag && flag !== this.flag) this.show(flag);
         }
 
@@ -285,11 +299,14 @@
             // An element of ours names its own words (the AI note's flag and
             // buttons, ai-page.js), with the same stand-in for the icon.
             const own = flag.dataset.ilapTip;
-            const ai = own === undefined && flag.classList.contains('ilap-ai-tag');
-            const played = own === undefined && !ai && flag.parentElement.classList.contains('ilap-steam-tint-played');
+            // Our IGNORED badge, its words by the key it keeps for relabel.
+            const badge = own === undefined && flag.classList.contains('ilap-ignored-overlay');
+            const ai = own === undefined && !badge && flag.classList.contains('ilap-ai-tag');
+            const played = own === undefined && !badge && !ai && flag.parentElement.classList.contains('ilap-steam-tint-played');
             // Escaped with a stand-in for the icon, which then becomes the <img>.
-            // The AI mark's text ends with it, as the badge's does.
-            const text = own !== undefined ? own : ai ? t('ai_tag_tip') + ' \u0001'
+            // The badge's and the AI mark's text end with it.
+            const text = own !== undefined ? own : badge ? t(flag.dataset.ilapTipKey) + ' \u0001'
+                : ai ? t('ai_tag_tip') + ' \u0001'
                 : t(played ? 'steam_tint_tip_played' : 'steam_tint_tip_ignore', { icon: '\u0001' });
             // A control aimed at answers sooner than a mark passed on the way.
             this.tip.classList.toggle('ilap-tooltip-quick', own !== undefined);
@@ -298,10 +315,11 @@
             // Above the flag's left edge: Steam keeps that edge put while the
             // flag expands from its icon into the word. Above the AI mark's
             // right edge when the mark sits in the capsule's right corner, as
-            // a flag's when in its left one.
+            // a flag's when in its left one. Above the badge's right edge, as
+            // the badge sits in the capsule's right corner.
             const r = flag.getBoundingClientRect();
             const box = ai && flag.parentElement.getBoundingClientRect();
-            const end = ai && box.right - r.right < r.left - box.left;
+            const end = badge || (ai && box.right - r.right < r.left - box.left);
             this.tip.classList.toggle('ilap-tooltip-end', end);
             this.tip.style.left = end ? `${r.right}px` : `${Math.max(4, r.left)}px`;
             this.tip.style.top = `${r.top}px`;
@@ -317,6 +335,7 @@
 
     window.ILAP.ManualIgnore.DuplicateDetector = DuplicateDetector;
     window.ILAP.ManualIgnore.BadgeRenderer = BadgeRenderer;
+    window.ILAP.ManualIgnore.relabelBadges = () => BadgeFactory.relabel();
     window.ILAP.ManualIgnore.SteamFlagTint = SteamFlagTint;
     window.ILAP.ManualIgnore.FloatTip = FloatTip;
 

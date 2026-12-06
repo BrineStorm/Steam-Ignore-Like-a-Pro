@@ -113,8 +113,7 @@ test.describe('build.js — store packages (unit)', () => {
         // referenced is caught too — the two the Firefox build drops today are
         // the MV3 worker and the sessionid hand-off that exists for it.
         for (const platform of PLATFORMS) {
-            const manifest = JSON.parse(fs.readFileSync(
-                path.join(ROOT, 'platform', platform, 'manifest.json'), 'utf8').replace(/^﻿/, ''));
+            const manifest = require(path.join(ROOT, 'build.js')).manifestFor(platform);
             const loadable = new Set([
                 ...(manifest.content_scripts || []).flatMap(cs => cs.js || []),
                 ...((manifest.background && manifest.background.scripts) || []),
@@ -125,8 +124,15 @@ test.describe('build.js — store packages (unit)', () => {
             for (const m of html.matchAll(/<script src="([^"]+)"/g)) {
                 loadable.add(path.posix.normalize(path.posix.join('ui', m[1])));
             }
-            // migrate.js is imported by the worker rather than listed on Chromium.
-            loadable.add('src/migrate.js');
+            // The worker imports its own on Chromium rather than listing them.
+            const worker = manifest.background && manifest.background.service_worker;
+            if (worker) {
+                const src = fs.readFileSync(path.join(ROOT, worker), 'utf8');
+                const imports = /importScripts\(([^)]*)\)/.exec(src);
+                for (const m of imports[1].matchAll(/'([^']+\.js)'/g)) {
+                    loadable.add(path.posix.join(path.posix.dirname(worker), m[1]));
+                }
+            }
 
             const shipped = entries(packagePath(platform))
                 .filter(e => e.startsWith('src/') && e.endsWith('.js'));

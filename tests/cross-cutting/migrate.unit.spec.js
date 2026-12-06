@@ -17,13 +17,16 @@ const vm = require('vm');
 //   - onStartup re-asserts 'widget' when the key is absent (a lost onInstalled
 //     write), no glow flags, and YIELDS to an install/update event fired in the
 //     same lifetime (the update-while-browser-closed race).
-// The same file also reaps the worker's sessionid cache where no worker exists
+// The update branch also writes the news table, kept out of `sets` so the
+// surface tests read the surface writes only. The same file also reaps the worker's sessionid cache where no worker exists
 // (second describe): `opts.alarms` is what stands in for the platform, since
 // chrome.alarms is the API the Chromium drain runs on and Firefox has no right
 // to it.
 
+const NEWS = 'ilap_news_seen';
+
 function loadMigrate(initial, opts) {
-    const code = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'migrate.js'), 'utf8');
+    const src = (f) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', f), 'utf8');
     let data = { ...(initial || {}) };
     const sets = [];
     const removes = [];
@@ -44,7 +47,8 @@ function loadMigrate(initial, opts) {
                 delete runtime.lastError;
                 return;
             }
-            cb(key in data ? { [key]: data[key] } : {});
+            const keys = Array.isArray(key) ? key : [key];
+            cb(Object.fromEntries(keys.filter(k => k in data).map(k => [k, data[k]])));
         }, 0),
         set: (obj, cb) => setTimeout(() => {
             Object.assign(data, obj);
@@ -69,8 +73,10 @@ function loadMigrate(initial, opts) {
         // (the race-guard contract rides the installEventSeen flag, not wall time).
         setTimeout: (fn) => setTimeout(fn, 0),
     };
+    sandbox.window = sandbox;
     vm.createContext(sandbox);
-    vm.runInContext(code, sandbox);
+    vm.runInContext(src('news.js'), sandbox);
+    vm.runInContext(src('migrate.js'), sandbox);
     // Deterministic flush: the deepest callback chain (startup delay → get → set)
     // is three timer hops; eight sequential macrotask turns always cover it,
     // where a fixed wall-clock sleep was flaky under load.
@@ -80,7 +86,11 @@ function loadMigrate(initial, opts) {
     return {
         fire: (details) => onInstalled(details),
         fireStartup: () => onStartup(),
-        flush, sets, removes, data: () => data,
+        flush, removes, data: () => data,
+        // The table as the sandbox sees it, plain.
+        allSeen: () => JSON.parse(JSON.stringify(sandbox.ILAP.News.allSeen())),
+        get sets() { return sets.filter(s => !(NEWS in s)); },
+        get newsSets() { return sets.filter(s => NEWS in s); },
     };
 }
 
@@ -195,5 +205,46 @@ test.describe('service-worker sessionid reap (unit)', () => {
         expect(m.removes).toEqual([]);
         expect(m.data().ilap_sw_sid).toBe('abc123');
         expect(m.data().ilap_sw_halt).toBe(true);
+    });
+});
+
+test.describe('settings fold state (unit)', () => {
+
+    test('an update drops the fold state of the settings sections, an install leaves it', async () => {
+        const fold = { ilap_dq_open: true, ilap_mi_open: false };
+        const updated = loadMigrate({ ...fold, ilap_surface_mode: 'widget' }, { alarms: true });
+        updated.fire({ reason: 'update' });
+        const installed = loadMigrate({ ...fold }, { alarms: true });
+        installed.fire({ reason: 'install' });
+        await Promise.all([updated.flush(), installed.flush()]);
+        expect(updated.removes).toEqual([['ilap_dq_open', 'ilap_mi_open']]);
+        expect('ilap_dq_open' in updated.data()).toBe(false);
+        expect('ilap_mi_open' in updated.data()).toBe(false);
+        expect(installed.removes).toEqual([]);
+        expect(installed.data()).toMatchObject(fold);
+    });
+});
+
+test.describe('news dots seen marks (unit)', () => {
+
+    test('an install writes every menu seen, so a new user sees no dots', async () => {
+        const m = loadMigrate({});
+        m.fire({ reason: 'install' });
+        await m.flush();
+        expect(Object.keys(m.allSeen())).toEqual(['gear', 'ai']);
+        expect(m.newsSets).toEqual([{ [NEWS]: m.allSeen() }]);
+    });
+
+    test('an update arms the dots where the key is absent and keeps a stored value', async () => {
+        const old = loadMigrate({ ilap_surface_mode: 'widget' });
+        old.fire({ reason: 'update' });
+        const kept = loadMigrate({ [NEWS]: { gear: '1.4.0' } });
+        kept.fire({ reason: 'update' });
+        const failing = loadMigrate({}, { failGet: true });
+        failing.fire({ reason: 'update' });
+        await Promise.all([old.flush(), kept.flush(), failing.flush()]);
+        expect(old.newsSets).toEqual([{ [NEWS]: {} }]);
+        expect(kept.newsSets).toEqual([]);
+        expect(failing.newsSets).toEqual([]);
     });
 });

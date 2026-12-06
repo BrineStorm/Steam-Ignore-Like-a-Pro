@@ -48,17 +48,18 @@ function searchPage(body, n) {
     return { list, rows };
 }
 
-const marksWith = (AiMarks) => new AiMarks({ findContainer() {}, coverOf() {} }, { watch() {}, hide() {} });
+const marksWith = (AiMarks) => new AiMarks({ findContainer() {}, coverOf() {}, popoverOf() { return null; } }, { watch() {}, hide() {} });
 
 test.describe('The marks\' classes check what they are given (unit)', () => {
     // A wiring slip fails at boot, not at the first mark.
     test('AiMarks, and ui.js: DuplicateDetector, SteamFlagTint, FloatTip', () => {
         const { AiMarks } = loadAiMarks();
-        const strategies = { findContainer() {}, coverOf() {} };
+        const strategies = { findContainer() {}, coverOf() {}, popoverOf() {} };
         const tips = { watch() {}, hide() {} };
         expect(() => new AiMarks(strategies, tips)).not.toThrow();
         expect(() => new AiMarks(undefined, tips)).toThrow(/AiMarks needs strategies/);
         expect(() => new AiMarks({ findContainer() {} }, tips)).toThrow(/AiMarks needs strategies/);
+        expect(() => new AiMarks({ findContainer() {}, coverOf() {} }, tips)).toThrow(/AiMarks needs strategies/);
         expect(() => new AiMarks(strategies)).toThrow(/AiMarks needs tips/);
 
         const sandbox = { window: { ILAP: { ManualIgnore: {}, Sanitizer: {}, t: () => '' } } };
@@ -106,5 +107,58 @@ test.describe('AiMarks — the row of a game (unit)', () => {
         // The same block asked for another game in the same run: not its row.
         const stray = node(review, []);
         expect(marks._rowOf(stray, '8')).toBe(null);
+    });
+});
+
+// The marks on a capsule in a blank Chromium page: the two scripts and a
+// capsule of ours, no extension, no Steam.
+test.describe('AiMarks.tag on a capsule (unit, in a page)', () => {
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    async function capsulePage(page) {
+        await page.setContent(`<div id="list"><div class="row">
+            <a class="cap" data-ds-appid="111" href="https://store.steampowered.com/app/111/" style="display:block;position:relative;width:184px;height:69px">
+                <img src="${PNG}" style="width:184px;height:69px"></a></div></div>`);
+        await page.evaluate(() => {
+            window.ILAP = { ManualIgnore: {}, t: () => '', i18n: { getLang: () => 'en' } };
+        });
+        for (const file of ['mark-dom.js', 'ai-marks.js']) {
+            await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'manual-ignore', file), 'utf8') });
+        }
+        await page.evaluate(() => {
+            window.marks = new window.ILAP.ManualIgnore.AiMarks({
+                findContainer: (l) => ({ element: l }), coverOf: (h) => h, popoverOf: () => null,
+            }, { watch() {}, hide() {} });
+            window.link = document.querySelector('a.cap');
+            window.state = () => ({
+                flags: document.querySelectorAll('.ilap-ai-flagbox[data-ilap-appid="111"]').length,
+                blurred: document.querySelectorAll('[data-ilap-ai-blur="111"]').length,
+                other: document.querySelectorAll('[data-ilap-ai-blur="222"].ilap-ai-blur').length,
+            });
+        });
+    }
+
+    test('a scan that no longer asks for the flag and the blur takes them off at once', async ({ page }) => {
+        // A game the AI tab flagged and blurred before its tag read passed it to the Tags tab's High.
+        await capsulePage(page);
+        expect(await page.evaluate(() => { window.marks.tag(window.link, '111', true, 'ai', true); return window.state(); }))
+            .toEqual({ flags: 1, blurred: 1, other: 0 });
+        expect(await page.evaluate(() => { window.marks.tag(window.link, '111', true, 'ai', true); return window.state(); }))
+            .toEqual({ flags: 1, blurred: 1, other: 0 });
+        expect(await page.evaluate(() => { window.marks.tag(window.link, '111', false, 'tag:1', false); return window.state(); }))
+            .toEqual({ flags: 0, blurred: 0, other: 0 });
+    });
+
+    test('a flag with no blur keeps the flag and sharpens the cover, and another game\'s blur in the capsule stays', async ({ page }) => {
+        await capsulePage(page);
+        expect(await page.evaluate(() => {
+            window.marks.tag(window.link, '111', true, 'ai', true);
+            const other = document.createElement('span');
+            other.className = 'ilap-ai-blur';
+            other.dataset.ilapAiBlur = '222';
+            window.link.appendChild(other);
+            window.marks.tag(window.link, '111', false, 'ai', true);
+            return window.state();
+        })).toEqual({ flags: 1, blurred: 0, other: 1 });
     });
 });

@@ -34,6 +34,8 @@
             need(deps.runs, ['open', 'isLive', 'close'], 'runs'); // explore-queue/utils.js RunLedger
             need(deps.wishlist, ['has'], 'wishlist');             // has(appid) → true | false | null (read failed)
             need(deps.ai, ['isAi'], 'ai');                        // explore-queue/utils.js AiVerdict
+            need(deps.tags, ['tagsOf'], 'tags');                  // explore-queue/utils.js TagVerdict
+            need(deps.byHand, ['has'], 'byHand');                 // has(appid): un-ignored by hand (ilap_ai_spared)
 
             this.settings = deps.settings;   // explore-queue/utils.js QueueSettings
             this.ui = deps.ui;
@@ -50,6 +52,8 @@
             this.runs = deps.runs;
             this.wishlist = deps.wishlist;
             this.ai = deps.ai;
+            this.tags = deps.tags;
+            this.byHand = deps.byHand;
 
             this.processedSession = new Set();
             this.nextTimeoutId = null;
@@ -247,17 +251,31 @@
             // Ensure start prompt is cleared if logic executes via navigation token
             this.ui.clearStartPrompt();
 
-            // On the AI tab's HIGH level an AI game goes whatever its reviews.
-            // A failed read spares it. A stop during the read ends the pass, and
-            // so does another pass that took the game meanwhile.
+            // On the AI tab's HIGH level an AI game goes whatever its reviews,
+            // and so does a game with a matched tag on the Tags tab's. The mark
+            // says which. A failed read spares it. A stop during the read ends
+            // the pass, and so does another pass that took the game meanwhile.
+            // A game the user un-ignored by hand is left to its reviews, as the
+            // browsing switches leave it (ai-browse.js), and so on a failed read.
+            let why = null;
             if (decision !== 'SHOULD_IGNORE') {
                 const stops = this._stops;
-                const ai = await this.ai.isAi(appid).catch((e) => {
+                const byHand = await this.byHand.has(appid).catch((e) => {
+                    console.warn('[ILAP] EQ spared read failed:', e);
+                    return true;
+                });
+                const ai = !byHand && await this.ai.isAi(appid).catch((e) => {
                     console.warn('[ILAP] EQ AI check failed:', e);
                     return false;
                 });
+                const tags = byHand || ai ? [] : await this.tags.tagsOf(appid).catch((e) => {
+                    console.warn('[ILAP] EQ tag check failed:', e);
+                    return [];
+                });
                 if (stops !== this._stops || this.processedSession.has(appid)) return;
-                if (ai) decision = 'SHOULD_IGNORE';
+                if (ai) why = { by: 'ai' };
+                else if (tags.length) why = { by: 'tag', tags: tags.map(tag => tag.name) };
+                if (why) decision = 'SHOULD_IGNORE';
             }
 
             if (decision === 'SHOULD_IGNORE') {
@@ -273,7 +291,7 @@
                 // as not landed, so the game stays retryable.
                 let ignored = false;
                 try {
-                    ignored = await this._performIgnore(appid, autoNext, mode);
+                    ignored = await this._performIgnore(appid, autoNext, mode, why);
                 } catch (e) {
                     console.warn('[ILAP] EQ ignore failed:', e);
                 }
@@ -292,7 +310,9 @@
 
         // Resolves true only when the ignore actually landed — the caller keeps
         // the appid session-marked on true and un-marks it on false.
-        async _performIgnore(appid, shouldNext, mode) {
+        // `why` is what overrode the reviews, for the mark: null, { by: 'ai' }
+        // or { by: 'tag', tags: [names] }.
+        async _performIgnore(appid, shouldNext, mode, why) {
             // Paced through the shared gate. A stop verdict tears the automation
             // down rather than leaving a "running" toast over a silent no-op.
             const stops = this._stops;
@@ -330,7 +350,7 @@
             // A stop during the POST: the ignore stands, the advance does not. So
             // does the mark, unless the global master took the page's marks away.
             const stopped = stops !== this._stops;
-            if (!stopped || this.currentSettings.globalOn) this.ui.applyVisuals('IGNORE', mode);
+            if (!stopped || this.currentSettings.globalOn) this.ui.applyVisuals('IGNORE', mode, why);
             if (stopped) return true;
 
             const nextBtn = this.context.getNextButton();

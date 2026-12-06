@@ -11,10 +11,10 @@ const { tagUrl } = require('../_tags.js'); // random tag page per navigation
 //   - hover strips    [data-key="hover div"] + CapsuleImageCtn → Direct Image (grid),
 //                     each capsule ALSO spawns Steam's floating hover-preview popover
 //   - bottom grid     .sale_item_browser                       → grid
-// The top featured carousel (.contenthubmaincarousel → Wrapper/hero) is omitted on
-// purpose: it randomises its game on every load AND auto-rotates, so it can't be
-// pinned to a seeded appid deterministically. Its Wrapper/hero path is still
-// exercised by the homepage capsule tests in containers.spec.js.
+// The top featured carousel (.contenthubmaincarousel → Wrapper/hero) randomises its
+// game on every load AND auto-rotates, so the last test seeds every game behind its
+// dots. Its Wrapper/hero path is also exercised by the homepage capsule tests in
+// containers.spec.js.
 //
 // Why seed instead of swipe: every hover capsule opens a floating preview popover
 // the instant the cursor reaches it, and that popover's backdrop (no /app/ link
@@ -324,5 +324,79 @@ test.describe('Manual Ignore — /tags/<Tag> page blocks', () => {
             timeout: 6000,
             message: 'capsule should keep its IGNORED badge after the hover popover closes',
         }).toBe(true);
+    });
+
+    // The top carousel shows one game at a time, a random one first on each
+    // load, with its trailer left of its capsule. Every game behind its dots is
+    // seeded, and a dot brings one back after the reload. The trailer
+    // stands outside the capsule's link: it is blurred with the capsule and
+    // takes no badge. Its hidden 0x0 twin link resolves to the capsule too, so
+    // nothing marks the whole carousel.
+    test('Top carousel: the badge goes on the capsule only, the blur on the capsule and its trailer', async ({ page }) => {
+        await page.goto(tagUrl());
+        await waitForContentScript(page);
+        const carousel = page.locator('.contenthubmaincarousel .VideoRow .AppVideoCtn');
+        try {
+            await carousel.waitFor({ state: 'visible', timeout: 15000 });
+        } catch {
+            test.skip(true, 'No top carousel with a trailer on this tag page; Steam surface changed.');
+            return;
+        }
+        const shown = () => page.evaluate(() => {
+            const c = document.querySelector('.contenthubmaincarousel');
+            const a = c && [...c.querySelectorAll('a[href*="/app/"]')].find(x => x.getBoundingClientRect().width > 100);
+            return a ? /\/app\/(\d+)/.exec(a.getAttribute('href'))[1] : null;
+        });
+        // The dots, small leaves in a row under the carousel, may sit below the
+        // window, so each is clicked from the page.
+        const dot = (k) => page.evaluate((k) => {
+            const c = document.querySelector('.contenthubmaincarousel');
+            const dots = [...c.querySelectorAll('div, button')].filter(d => {
+                const r = d.getBoundingClientRect();
+                return !d.children.length && r.width > 4 && r.width < 40 && r.height > 2 && r.height < 14;
+            });
+            if (k < dots.length) dots[k].click();
+            return dots.length;
+        }, k);
+        const ids = new Set([await shown()]);
+        const count = await dot(Infinity);
+        for (let k = 0; k < count; k++) {
+            await dot(k);
+            await page.waitForTimeout(700);
+            ids.add(await shown());
+        }
+        ids.delete(null);
+        await page.addInitScript((arr) => {
+            sessionStorage.setItem('ilap_session_map_v2', JSON.stringify(arr.map(i => [i, 0])));
+        }, [...ids]);
+        await page.reload();
+        await waitForContentScript(page);
+
+        let state = null, next = 0;
+        await expect.poll(async () => {
+            state = await page.evaluate((seeded) => {
+                const c = document.querySelector('.contenthubmaincarousel');
+                const a = c && [...c.querySelectorAll('a[href*="/app/"]')].find(x => x.getBoundingClientRect().width > 100);
+                const trailer = c && c.querySelector('.VideoRow .AppVideoCtn');
+                if (!a || !trailer) return null;
+                const id = /\/app\/(\d+)/.exec(a.getAttribute('href'))[1];
+                const blurred = trailer.querySelector(`.ilap-ignored-blur[data-ilap-blur="${id}"]`);
+                return {
+                    seeded: seeded.includes(id),
+                    capsuleBadge: !!a.querySelector(`.ilap-ignored-overlay[data-ilap-appid="${id}"]`),
+                    capsuleBlur: !!a.querySelector('img.ilap-ignored-blur'),
+                    trailerBlur: !!blurred && getComputedStyle(blurred).filter.includes('blur')
+                        && !!blurred.querySelector('video'),
+                    trailerBadges: trailer.querySelectorAll('.ilap-ignored-overlay').length,
+                    carouselMarked: c.classList.contains('ilap-ignored-blur') || !!c.querySelector(':scope > .ilap-ignored-overlay'),
+                };
+            }, [...ids]);
+            // A reload may open on a game the dots did not reach: the next dot
+            // brings a seeded one.
+            if (state && !state.seeded) await dot(next++ % count);
+            return !!state && state.seeded && state.capsuleBadge && state.capsuleBlur && state.trailerBlur;
+        }, { timeout: 30000, message: 'the carousel game shown should be badged and blurred' }).toBe(true);
+        expect(state.trailerBadges, 'the trailer takes no badge').toBe(0);
+        expect(state.carouselMarked, 'the hidden twin link leaves the carousel itself alone').toBe(false);
     });
 });

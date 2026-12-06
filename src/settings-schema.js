@@ -16,12 +16,15 @@
         Q_NEXT: 'ilap_q_next',
         Q_MODE: 'ilap_q_mode',
         LANG: 'ilap_lang',
-        DQ_OPEN: 'ilap_dq_open',
-        MI_OPEN: 'ilap_mi_open',
         // The AI tab's checkboxes: keep AI games of that kind out of the AI
         // lists. Off unless set, so read with a strict `=== true` (not isOn).
         AI_KEEP_TRANSLATION: 'ilap_ai_keep_translation',
         AI_KEEP_INGAME: 'ilap_ai_keep_ingame',
+        AI_KEEP_REMOVED: 'ilap_ai_keep_removed',
+        // MAX's switch for the built-in AI lists it queues in the background
+        // (src/ai-max.js). On unless set to false (isOn): off, MAX does what
+        // HIGH does.
+        AI_MAX_DRAIN: 'ilap_ai_max_drain',
         // The AI tab's level (AI_LEVELS): what store pages do with AI games,
         // from nothing to the ignore queue. Read through normalizeAiLevel.
         AI_LEVEL: 'ilap_ai_level',
@@ -38,6 +41,32 @@
         // The AI note on a game page folded to the flag on the header image,
         // for every game page. Off unless true (manual-ignore/ai-page.js).
         AI_NOTE_COLLAPSED: 'ilap_ai_note_collapsed',
+        // A game the extension ignores takes its DLCs along (src/dlc.js).
+        // On unless set to false (isOn).
+        DLC_FOLLOW: 'ilap_dlc_follow',
+        // A gesture's trail on the page (manual-ignore/shot.js GestureTrail).
+        // On unless set to false (isOn).
+        GESTURE_TRAIL: 'ilap_gesture_trail',
+        // The Tags tab's level (AI_LEVELS up to HIGH): what store pages do with
+        // games of the picked tags and of the tags the account excludes in
+        // Steam's store preferences. Read through normalizeTagLevel.
+        TAG_LEVEL: 'ilap_tag_level',
+        // The Tags tab's picked Steam tags, as tag ids (tag-catalog.js). Read
+        // through normalizeTagIds, which gives none while none is stored.
+        TAG_IDS: 'ilap_tag_ids',
+        // The Tags tab's shot on HIGH, the crossed-out tag (shot.js). On
+        // unless set to false (isOn): off, the badge lands at once.
+        TAG_SHOT_ANIM: 'ilap_tag_shot_anim',
+        // The Tags tab's depth: a game counts for a tag among its first this
+        // many tags on Steam. Read through normalizeTagTop.
+        TAG_TOP: 'ilap_tag_top',
+        // The tag ids the account excludes in Steam's store preferences, as a
+        // store page's last account read found them (manual-ignore/main.js).
+        // The Tags tab's search greys them out.
+        TAG_EXCLUDED: 'ilap_tag_excluded',
+        // Snow (ui/snow.js): snow on the panel background and snowflake
+        // heads on the swipes. Off unless true.
+        SNOW: 'ilap_snow',
     });
 
     // The Queue Helper's two modes: ignore bad reviews only, or everything.
@@ -53,14 +82,25 @@
     });
 
     // The AI tab's levels, in slider order. LOW marks AI games, MEDIUM also
-    // blurs them, HIGH also ignores them. MAX is only a message in the tab
-    // and is never stored.
+    // blurs them, HIGH also ignores them. MAX does all HIGH does and also
+    // queues the built-in AI lists one by one (src/ai-max.js, AI_MAX_DRAIN).
     const AI_LEVELS = Object.freeze({ OFF: 0, LOW: 1, MEDIUM: 2, HIGH: 3, MAX: 4 });
+    // The AI tab's boxes by their kind (presets.js aiGames), in the tab's order.
+    const AI_KEEP_KEYS = Object.freeze({
+        translation: KEYS.AI_KEEP_TRANSLATION, ingame: KEYS.AI_KEEP_INGAME, removed: KEYS.AI_KEEP_REMOVED,
+    });
+    // The boxes as stored in `d`, each off unless true.
+    const aiKeepOf = (d) => ({
+        translation: d[KEYS.AI_KEEP_TRANSLATION] === true,
+        ingame: d[KEYS.AI_KEEP_INGAME] === true,
+        removed: d[KEYS.AI_KEEP_REMOVED] === true,
+    });
     // The AI tab's boxes each stored level sets as it is applied (OFF leaves them).
     const AI_LEVEL_KEEP = Object.freeze({
-        [AI_LEVELS.LOW]: Object.freeze({ translation: false, ingame: false }),
-        [AI_LEVELS.MEDIUM]: Object.freeze({ translation: true, ingame: true }),
-        [AI_LEVELS.HIGH]: Object.freeze({ translation: true, ingame: true }),
+        [AI_LEVELS.LOW]: Object.freeze({ translation: false, ingame: false, removed: false }),
+        [AI_LEVELS.MEDIUM]: Object.freeze({ translation: true, ingame: true, removed: false }),
+        [AI_LEVELS.HIGH]: Object.freeze({ translation: true, ingame: true, removed: false }),
+        [AI_LEVELS.MAX]: Object.freeze({ translation: true, ingame: true, removed: true }),
     });
 
     // The HIGH level's shot styles, in the AI tab's order (manual-ignore/shot.js).
@@ -71,13 +111,19 @@
     // The emoji the 'emoji' shot can stamp, in the AI tab's grid order. The
     // system's emoji font draws them, so all are old enough for Windows 10,
     // macOS, Android, ChromeOS and Firefox's own emoji font, but the headstone
-    // (Emoji 13, the user's pick).
+    // (Emoji 13, the user's pick). The winter ones close the grid: snowman,
+    // tree, Santa, party popper, snowflake, freezing face, ice cube, gift,
+    // snow cloud, cookie.
+    const SHOT_EMOJI_WINTER = Object.freeze([
+        '\u{26C4}', '\u{1F384}', '\u{1F385}', '\u{1F389}', '\u{2744}\u{FE0F}', '\u{1F976}',
+        '\u{1F9CA}', '\u{1F381}', '\u{1F328}\u{FE0F}', '\u{1F36A}',
+    ]);
     const SHOT_EMOJI = Object.freeze([
         '\u{1F44E}', '\u{1F4A9}', '\u{1F92E}', '\u{270C}\u{FE0F}', '\u{1F5D1}\u{FE0F}',
         '\u{1F644}', '\u{1F634}', '\u{1F971}', '\u{1F480}', '\u{2620}\u{FE0F}',
         '\u{1F47B}', '\u{1F916}', '\u{1F6AB}', '\u{274C}', '\u{1F6D1}',
-        '\u{26A0}\u{FE0F}', '\u{1F4B8}', '\u{1F40C}', '\u{1F9FB}', '\u{1FAA6}',
-    ]);
+        '\u{26A0}\u{FE0F}', '\u{1F645}\u{200D}\u{2640}\u{FE0F}', '\u{1F40C}', '\u{1F9FB}', '\u{1FAA6}',
+    ].concat(SHOT_EMOJI_WINTER));
 
     // The bindings fired by a right-button gesture; the rest are modifier-clicks.
     const GESTURES = Object.freeze(['swipeRight', 'swipeLeft', 'zigzag']);
@@ -111,14 +157,38 @@
     // So does an emoji that is not in the grid.
     const normalizeShotEmoji = (value) => (SHOT_EMOJI.includes(value) ? value : DEFAULTS.AI_SHOT_EMOJI);
 
-    // No stored level is LOW, the default. So is one this build does not know
-    // (MAX among them). OFF is stored as 0 once picked.
+    // No stored level is LOW, the default. So is one this build does not know.
+    // OFF is stored as 0 once picked.
     const normalizeAiLevel = (value) =>
-        (Number.isInteger(value) && value >= AI_LEVELS.OFF && value < AI_LEVELS.MAX ? value : AI_LEVELS.LOW);
+        (Number.isInteger(value) && value >= AI_LEVELS.OFF && value <= AI_LEVELS.MAX ? value : AI_LEVELS.LOW);
+
+    // The Tags tab's level is LOW until picked. With no tag picked it marks
+    // only the tags the account excludes in its Steam store preferences.
+    // MAX is the AI tab's alone.
+    const normalizeTagLevel = (value) =>
+        (Number.isInteger(value) && value >= AI_LEVELS.OFF && value <= AI_LEVELS.HIGH ? value : AI_LEVELS.LOW);
+
+    // The picked tags: Steam tag ids, each once, in the order picked. Anything
+    // else in the stored list (a hand-edited key) is dropped. With no list
+    // stored, the tab starts with no tag picked.
+    const MAX_TAGS = 5;
+    const DEFAULT_TAG_IDS = Object.freeze([]);
+    const normalizeTagIds = (value) => (Array.isArray(value)
+        ? Array.from(new Set(value.filter(id => Number.isInteger(id) && id > 0))).slice(0, MAX_TAGS)
+        : DEFAULT_TAG_IDS.slice());
+
+    // How deep in a game's tags a picked tag counts: 1 to 5, a deeper one
+    // reads as 5, and 3 while none is stored or one is no whole number from 1.
+    const TAG_TOP_MAX = 5;
+    const DEFAULT_TAG_TOP = 3;
+    const normalizeTagTop = (value) =>
+        (Number.isInteger(value) && value >= 1 ? Math.min(value, TAG_TOP_MAX) : DEFAULT_TAG_TOP);
 
     window.ILAP = window.ILAP || {};
     window.ILAP.Settings = Object.freeze({
-        KEYS, DEFAULTS, Q_MODES, GESTURES, BINDINGS, OFF, UNIGNORE_KEYS, SHOTS, SHOT_EMOJI, AI_LEVELS, AI_LEVEL_KEEP,
-        isOn, normalizeShortcut, normalizeUnignore, normalizeShot, normalizeShotEmoji, normalizeAiLevel,
+        KEYS, DEFAULTS, Q_MODES, GESTURES, BINDINGS, OFF, UNIGNORE_KEYS, SHOTS, SHOT_EMOJI, SHOT_EMOJI_WINTER, AI_LEVELS, AI_LEVEL_KEEP, AI_KEEP_KEYS,
+        isOn, aiKeepOf, normalizeShortcut, normalizeUnignore, normalizeShot, normalizeShotEmoji, normalizeAiLevel,
+        normalizeTagLevel, normalizeTagIds, MAX_TAGS, DEFAULT_TAG_IDS,
+        normalizeTagTop, TAG_TOP_MAX, DEFAULT_TAG_TOP,
     });
 })();

@@ -58,27 +58,63 @@ test.describe('Settings schema (unit)', () => {
         expect(Object.values(S.Q_MODES)).toContain(S.DEFAULTS.Q_MODE);
     });
 
-    test('normalizeAiLevel stores Off to High only: none stored, Max, a fraction or junk reads as Low, the default', () => {
+    test('normalizeAiLevel keeps Off to Max: none stored, a fraction or junk reads as Low, the default', () => {
         const S = loadSchema();
         const L = S.AI_LEVELS;
         expect([L.OFF, L.LOW, L.MEDIUM, L.HIGH, L.MAX]).toEqual([0, 1, 2, 3, 4]);
-        for (const v of [L.OFF, L.LOW, L.MEDIUM, L.HIGH]) expect(S.normalizeAiLevel(v)).toBe(v);
-        // Max is the joke on the slider and is never stored; a stored one is Low.
-        for (const v of [L.MAX, 5, -1, 1.5, '2', null, undefined, NaN, true]) {
+        for (const v of [L.OFF, L.LOW, L.MEDIUM, L.HIGH, L.MAX]) expect(S.normalizeAiLevel(v)).toBe(v);
+        for (const v of [5, -1, 1.5, '2', null, undefined, NaN, true]) {
             expect(S.normalizeAiLevel(v)).toBe(L.LOW);
         }
     });
 
-    test('the boxes each stored level sets: Low clears both, Medium and High tick both, Off has none', () => {
+    test('normalizeTagIds keeps positive whole ids once each in pick order, at most 5, and no list is none', () => {
+        const S = loadSchema();
+        expect(S.normalizeTagIds([3964, 29482, 3964])).toEqual([3964, 29482]);
+        expect(S.normalizeTagIds([0, -1, 1.5, '3964', null, 29482])).toEqual([29482]);
+        expect(S.normalizeTagIds([])).toEqual([]);
+        for (const v of [undefined, null, '3964', 3964, {}]) expect(S.normalizeTagIds(v)).toEqual([]);
+        // A copy each time: the tab's edits never reach the defaults.
+        expect(S.normalizeTagIds(undefined)).not.toBe(S.DEFAULT_TAG_IDS);
+        expect(Object.isFrozen(S.DEFAULT_TAG_IDS)).toBe(true);
+        const many = Array.from({ length: 60 }, (_, i) => i + 1);
+        expect(S.normalizeTagIds(many)).toEqual(many.slice(0, 5));
+    });
+
+    test('normalizeTagLevel keeps Off to High and reads anything else as Low', () => {
         const S = loadSchema();
         const L = S.AI_LEVELS;
-        expect(S.AI_LEVEL_KEEP[L.LOW]).toEqual({ translation: false, ingame: false });
-        expect(S.AI_LEVEL_KEEP[L.MEDIUM]).toEqual({ translation: true, ingame: true });
-        expect(S.AI_LEVEL_KEEP[L.HIGH]).toEqual({ translation: true, ingame: true });
+        for (const v of [L.OFF, L.LOW, L.MEDIUM, L.HIGH]) expect(S.normalizeTagLevel(v)).toBe(v);
+        for (const v of [undefined, null, L.MAX, -1, 1.5, '2']) expect(S.normalizeTagLevel(v)).toBe(L.LOW);
+    });
+
+    test('normalizeTagTop keeps 1 to 5, reads a deeper one as 5 and anything else as 3', () => {
+        const S = loadSchema();
+        for (const v of [1, 3, 5]) expect(S.normalizeTagTop(v)).toBe(v);
+        for (const v of [6, 20]) expect(S.normalizeTagTop(v)).toBe(5);
+        for (const v of [undefined, null, 0, -1, 2.5, '5']) expect(S.normalizeTagTop(v)).toBe(3);
+    });
+
+    test('the boxes each stored level sets: Low clears all three, Medium ticks two, High and Max all three, Off has none', () => {
+        const S = loadSchema();
+        const L = S.AI_LEVELS;
+        expect(S.AI_LEVEL_KEEP[L.LOW]).toEqual({ translation: false, ingame: false, removed: false });
+        expect(S.AI_LEVEL_KEEP[L.MEDIUM]).toEqual({ translation: true, ingame: true, removed: false });
+        expect(S.AI_LEVEL_KEEP[L.HIGH]).toEqual({ translation: true, ingame: true, removed: false });
+        expect(S.AI_LEVEL_KEEP[L.MAX]).toEqual({ translation: true, ingame: true, removed: true });
         expect(S.AI_LEVEL_KEEP[L.OFF]).toBeUndefined();
-        expect(S.AI_LEVEL_KEEP[L.MAX]).toBeUndefined();
         expect(Object.isFrozen(S.AI_LEVEL_KEEP)).toBe(true);
         expect(Object.isFrozen(S.AI_LEVEL_KEEP[L.MEDIUM])).toBe(true);
+    });
+
+    test('aiKeepOf reads the three stored boxes, only true ticks one', () => {
+        const S = loadSchema();
+        const K = S.AI_KEEP_KEYS;
+        expect(Object.keys(K)).toEqual(['translation', 'ingame', 'removed']);
+        expect(S.aiKeepOf({})).toEqual({ translation: false, ingame: false, removed: false });
+        expect(S.aiKeepOf({ [K.translation]: true, [K.ingame]: 'yes', [K.removed]: true }))
+            .toEqual({ translation: true, ingame: false, removed: true });
+        expect(K.removed).toBe('ilap_ai_keep_removed');
     });
 
     test('normalizeShot keeps an offered style, anything else is the default crossed-out AI', () => {
@@ -96,8 +132,8 @@ test.describe('Settings schema (unit)', () => {
 
     test('normalizeShotEmoji keeps an emoji of the grid, anything else is the thumbs down', () => {
         const S = loadSchema();
-        expect(S.SHOT_EMOJI).toHaveLength(20);
-        expect(new Set(S.SHOT_EMOJI).size).toBe(20);
+        expect(S.SHOT_EMOJI).toHaveLength(30);
+        expect(new Set(S.SHOT_EMOJI).size).toBe(30);
         expect(S.SHOT_EMOJI[0]).toBe(S.DEFAULTS.AI_SHOT_EMOJI);
         expect(S.DEFAULTS.AI_SHOT_EMOJI).toBe('\u{1F44E}');
         for (const v of S.SHOT_EMOJI) expect(S.normalizeShotEmoji(v)).toBe(v);

@@ -47,10 +47,12 @@ function el(tag, { src = '', w = 0, h = 0, inOverlay = false } = {}) {
 
 // The badge target (host). `bg`/`w`/`h` drive _hasOwnCoverBackground; `media` is
 // what the 'img, video' query returns; injected backdrop veils land in _children.
+// It stands in no tag-page carousel, so trailerOf finds no trailer.
 function host(media, { bg = 'none', w = 0, h = 0 } = {}) {
     const children = [];
     return {
         bg,
+        closest: () => null,
         clientWidth: w,
         clientHeight: h,
         querySelectorAll: (sel) => (sel === 'img, video' ? media : []),

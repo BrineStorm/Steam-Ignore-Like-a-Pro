@@ -80,7 +80,16 @@
                 </span>
             </div>
         `,
-        IGNORE: ({ safeIconUrl, safeBadgeLabel }) => `
+        // A game the AI or Tags tab's HIGH level ignored whatever its reviews
+        // (detail.by): what ignored it, and for a tag the matched tags.
+        IGNORE: ({ safeIconUrl, safeBadgeLabel, detail }) => (detail && detail.by) ? `
+            <div style="display: flex; align-items: center; gap: 6px;${detail.by === 'tag' ? ' margin-bottom: 8px;' : ''}">
+                <img src="${safeIconUrl}" style="width: 14px; height: 14px; vertical-align: middle;">
+                <span>${Sanitizer.escapeHTML(t(detail.by === 'tag' ? 'eq_ignored_tag' : 'eq_ignored_ai'))}</span>
+            </div>
+            ${detail.by === 'tag' ? `<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">${(detail.tags || []).map(name =>
+                `<span style="background: #3d4a5d; color: #fff; padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: bold;">${Sanitizer.escapeHTML(name)}</span>`).join('')}</div>` : ''}
+        ` : `
             <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
                 <img src="${safeIconUrl}" style="width: 14px; height: 14px; vertical-align: middle;">
                 <span>${Sanitizer.escapeHTML(t('ignored_by'))}</span>
@@ -270,7 +279,7 @@
             toast.id = 'ilap-toast';
             toast.style.cssText = `
                 position: fixed; bottom: 20px; right: 20px; background: #1b2838; color: #fff;
-                padding: 15px; border-radius: 4px; border: 1px solid #45A1FA; z-index: 99999;
+                padding: 15px; border-radius: 4px; border: 1px solid transparent; z-index: 99999;
                 box-shadow: 0 5px 20px rgba(0,0,0,0.8); font-family: "Motiva Sans", Arial, Helvetica, sans-serif; min-width: 250px;
                 display: flex; flex-direction: column; gap: 10px;
             `;
@@ -287,6 +296,8 @@
                     <button id="ilap-stop-btn" style="background: #d32f2f; color: white; border: none; padding: 4px 10px; border-radius: 2px; cursor: pointer; font-size: 11px; font-weight: bold;">${Sanitizer.escapeHTML(t('toast_stop'))}</button>
                 </div>
             `;
+            // The auto advance runs: a dashed line runs round the card, Stop in it.
+            window.ILAP.marchingAnts(toast, 4);
 
             const btn = toast.querySelector('#ilap-stop-btn');
             btn.onclick = realInput(() => {
@@ -370,7 +381,8 @@
             lock.tip.remove();
         }
 
-        // `detail` is the list frame's: { text, name?, date? }.
+        // `detail` is the list frame's: { text, name?, date? }, or for IGNORE
+        // what overrode the reviews: null, { by: 'ai' } or { by: 'tag', tags }.
         applyVisuals(type, reasonMode, detail) {
             const container = this.getContainer();
             if (!container) return;

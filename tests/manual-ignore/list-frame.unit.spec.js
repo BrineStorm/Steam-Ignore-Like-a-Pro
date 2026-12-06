@@ -62,6 +62,11 @@ test.describe('listReason', () => {
         expect(reason([SWIPE, SHOT])).toEqual({ kind: 'auto', ts: 400 });
     });
 
+    test("a shot of the Tags tab names the tags, an older entry's true the AI filter", () => {
+        expect(reason([Object.assign({}, SHOT, { auto: 'tag' })])).toEqual({ kind: 'tag', ts: 400 });
+        expect(reason([SHOT])).toEqual({ kind: 'auto', ts: 400 });
+    });
+
     test('a hand or a queue helper alone gives no frame', () => {
         expect(reason([SWIPE])).toBeNull();
         expect(reason([EQ, { appid: '10', ts: 250, source: 'dq' }])).toBeNull();

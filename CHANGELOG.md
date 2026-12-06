@@ -7,21 +7,35 @@ which are the only place the version number lives.
 No release dates here on purpose. The store listings show them, and a date in a
 tracked file is one more thing that can quietly stop being true.
 
+## 1.4.1
+
+- **Auto-update for built-in lists.** A ⟳ button on a list's row reruns the list after each
+  update that changes it, once the ignore queue is free. A run also un-ignores the games an
+  update dropped from the list.
+- **DLCs follow their game.** Ignoring or un-ignoring a game does the same to its DLCs, and
+  Already Played games keep theirs. A setting turns this off.
+- **Ignore by Steam tags.** A new Tags tab marks, blurs or ignores games with up to 5 tags you
+  pick, the way the AI tab treats AI games. Tags excluded in your Steam store preferences count too.
+- **Max AI filter level.** Max does all that High does and also runs every built-in AI list.
+  A switch on its panel turns the lists off.
+- **Ignore from a DLC or bundle page.** An Add to ignore queue button queues the game's DLCs
+  or the whole bundle, with or without Already Played games.
+- **Undo on Steam's ignored products page.** The ⟲ button sits next to Your ignored products.
+- **Lists in folders.** A new Overpriced games list has the games priced at €100 or more.
+- **Gesture trail.** A swipe leaves a short glowing trail along its path. A setting turns it off.
+- **Settings on their own screen** with a Language page, and a blue dot on what is new after an update.
+- The AI tab can keep games whose AI disclosure was removed, and demos of AI games count as AI games.
+- Lesser-known bad games now includes Early Access games with no update for over 2 years.
+- Updated the built-in lists.
+- Fixed the AI shot on a tag page's top carousel hitting the trailer. It now hits the game's capsule.
+- Minor bug fixes, UI/UX improvements, refactoring and optimizations.
+
 ## 1.4.0
 
-- **New name.** The extension is now Steam Ignore Like a Pro — AI Filter & Mass Ignore,
-  and Steam Ignore Like a Pro — Junk-Free Steam, AI Game Filter & Mass Ignore on the Chrome
-  Web Store.
-- **AI filter level.** The new AI tab in the extension's panel has a slider with five
-  levels, and the tab's icon and the slider's colour change with the level. Low flags AI games across the store the way Steam flags a game in your library,
-  and the flag says how the game uses AI when that is known, such as translation only or
-  AI inside the game. Low is the default. An AI game's own page shows the developers' AI disclosure near the
-  top, with a link down to Steam's full text, or says that the game was marked as AI by hand. A game stays in the AI lists after its developer removes the disclosure, and the flag's tooltip on its page says so. Medium also blurs their covers, and High
-  adds every AI game you see on a store page to the ignore queue with a short animation. Pick the animation from a tomato, an emoji of your choice, a red
-  swipe and more, or turn it off. Two switches keep games that use AI only for translation or have
-  AI inside the game, for the AI lists too. On High the Classic Discovery Queue helper
-  also ignores every game whose Steam page has an AI Generated Content Disclosure,
-  whatever its reviews.
+- **AI filter.** Added an AI tab with a four-level filter for games with AI-generated content.
+  Low flags AI games across the store and shows the developers' AI disclosure on a game's page.
+  Medium also blurs their covers. High ignores AI games automatically with a short animation
+  right as you browse the store.
 - **Ignore developers and publishers.** A button next to a creator's name on a game page
   ignores that creator on Steam, and so does a swipe over a creator's link. Steam then
   stops recommending their games. The undo menu rolls back creators as well.

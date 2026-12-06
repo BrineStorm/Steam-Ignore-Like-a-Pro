@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { bucketOf, revOf, textHash, lastRows, removedAi, buildPresets } = require('../../scripts/build-presets.js');
+const { bucketOf, revOf, textHash, lastRows, removedAi, buildPresets, buildDlc, foldersOf } = require('../../scripts/build-presets.js');
 
 // scripts/build-presets.js turns the store-page scan into data/presets.json.
 // Node unit — no browser. The scan reads each page in English, so the dates
@@ -84,6 +84,20 @@ test.describe('Built-in lists — data build (unit)', () => {
         expect(out.aikeep).toEqual({ translation: [50], ingame: [51] });
     });
 
+    test("an AI game's demos follow it in its list and kinds, aidemos names their game", () => {
+        const LIVE = 'This game uses a local AI text generation model to power an npc.';
+        const rows = [
+            { appid: 90, status: 'ok', ai: true, date: 'Mar 1, 2026', text: LIVE, demos: [91, '92', 'x', 0] },
+            { appid: 93, status: 'ok', ai: true, date: 'Mar 1, 2025', demos: [94, 92] },   // 92 placed already
+            { appid: 94, status: 'ok', ai: true, date: 'Mar 1, 2024' },                     // its own disclosure
+            { appid: 95, status: 'ok', ai: false, date: 'Mar 1, 2026', demos: [96] },       // not an AI game
+        ];
+        const out = buildPresets(rows, TODAY);
+        expect(out.ai).toEqual({ 2026: [90, 91, 92], 2025: [93], 2024: [94] });
+        expect(out.aikeep.ingame).toEqual([90, 91, 92]);
+        expect(out.aidemos).toEqual({ 91: 90, 92: 90 });
+    });
+
     test('a reviewed verdict wins over the word rules while its text is still the page\'s', () => {
         const old = 'AI tools were used for some artwork.';
         const rows = [
@@ -101,7 +115,7 @@ test.describe('Built-in lists — data build (unit)', () => {
     });
 
     test('a row with no usable appid is dropped, the last row of an appid wins', () => {
-        // The scan's rows and the hand-written verdicts and manual picks all
+        // The scan's rows and the hand-written verdicts and lists all
         // pass here: a bad id would ship as null and be POSTed as "null".
         const rows = lastRows([
             { appid: 'abc' }, { appid: -5 }, { appid: 0 }, { appid: 1.5 }, null,
@@ -109,26 +123,6 @@ test.describe('Built-in lists — data build (unit)', () => {
         ]);
         expect([...rows.keys()]).toEqual([7]);
         expect(rows.get(7).date).toBe('new');
-    });
-
-    test('a game picked by hand joins the AI list of its date', () => {
-        const rows = [
-            { appid: 70, status: 'ok', ai: false, date: 'Dec 3, 2026' },
-            { appid: 71, status: 'ok', ai: true, date: 'Mar 1, 2026', text: 'Artworks' },
-            { appid: 72, status: 'redirect' },
-        ];
-        const manual = new Map([
-            [70, { appid: 70, date: 'Mar 1, 2025' }],   // the scan's date wins
-            [71, { appid: 71, date: 'Mar 1, 2026' }],   // the scan flags it already
-            [72, { appid: 72, date: 'Mar 1, 2026' }],   // the page went away
-            [73, { appid: 73, date: 'Mar 1, 2025' }],   // not scanned, the row's date
-        ]);
-        const out = buildPresets(rows, TODAY, null, manual);
-        expect(out.ai).toEqual({ 2026: [71], upcoming_2026: [70], 2025: [73] });
-        expect(out.aimanual).toEqual([70, 73]);   // their page note says they were marked by hand
-        expect(out.aikeep).toEqual({ translation: [], ingame: [] });
-        expect(buildPresets(rows, TODAY).ai).toEqual({ 2026: [71] });
-        expect(buildPresets(rows, TODAY).aimanual).toEqual([]);
     });
 
     test('a game whose disclosure was removed stays in the AI lists, by its date now and its last text', () => {
@@ -161,18 +155,15 @@ test.describe('Built-in lists — data build (unit)', () => {
         expect([...removed.keys()].sort()).toEqual([80, 81, 83, 85]);
         expect(removed.get(81)).toBe(DEEPL);
 
-        const out = buildPresets(rows, TODAY, null, null, null, removed);
+        const out = buildPresets(rows, TODAY, null, null, removed);
         expect(out.ai).toEqual({ 2025: [80], 2026: [81, 82, 85] });
         expect(out.airemoved).toEqual([80, 81, 85]);
         expect(out.aikeep.translation).toEqual([81]);
 
-        // A verdict for the last text stands, and a hand pick adds no second entry.
+        // A verdict for the last text stands.
         const verdicts = new Map([[80, { hash: textHash('Art.'), t: true, l: false }]]);
-        const manual = new Map([[85, { appid: 85, date: 'Mar 1, 2026' }]]);
-        const both = buildPresets(rows, TODAY, verdicts, manual, null, removed);
+        const both = buildPresets(rows, TODAY, verdicts, null, removed);
         expect(both.aikeep.translation).toEqual([80, 81]);
-        expect(both.ai[2026]).toEqual([81, 82, 85]);
-        expect(both.aimanual).toEqual([]);
 
         // Without the log they are ordinary games, the page is what counts.
         expect(buildPresets(rows, TODAY).ai).toEqual({ 2026: [82] });
@@ -204,7 +195,7 @@ test.describe('Built-in lists — data build (unit)', () => {
         ];
         const eula = lastRows([{ appid: 41, in: true }, { appid: 42, in: true }, { appid: 42, in: false }, { appid: 43, in: true }, { appid: 44, in: true }]);
         const kernel = lastRows([{ appid: 40, in: true }, { appid: 41, in: true }]);
-        const out = buildPresets(rows, TODAY, null, null, { eula: eula, anticheat: kernel });
+        const out = buildPresets(rows, TODAY, null, { eula: eula, anticheat: kernel });
         expect(out.eula).toEqual([41]);
         expect(out.anticheat).toEqual([40, 41]);   // joins the scan's list, once each
         expect(out.rev.eula).toBe(revOf([41]));
@@ -220,13 +211,34 @@ test.describe('Built-in lists — data build (unit)', () => {
             { appid: 53, status: 'ok', reviews: 'Mostly Negative', nrev: 12 },
             { appid: 54, status: 'ok', reviews: 'Mostly Negative', nrev: 2500 },
             { appid: 55, status: 'ok', name: 'Police Simulator: Patrol Duty', reviews: 'Mixed', nrev: 1757 },
+            { appid: 56, status: 'ok', reviews: 'Mixed', nrev: 2578 },
         ];
-        const bad = lastRows([50, 51, 52, 54, 55].map(appid => ({ appid, in: true })).concat({ appid: 53, in: true, known: true }));
-        const out = buildPresets(rows, TODAY, null, null, { bad: bad });
+        const bad = lastRows([50, 51, 52, 54, 55].map(appid => ({ appid, in: true }))
+            .concat({ appid: 53, in: true, known: true }, { appid: 56, in: true, known: false }));
+        const out = buildPresets(rows, TODAY, null, { bad: bad });
         expect(out.bad).toEqual([50, 53]);
-        expect(out.lesser).toEqual([51, 52, 54, 55]);   // few reviews, negative ones, a simulator
+        expect(out.lesser).toEqual([51, 52, 54, 55, 56]);   // few reviews, negative ones, a simulator, a lesser-known pick
         expect(out.rev.bad).toBe(revOf([50, 53]));
-        expect(out.rev.lesser).toBe(revOf([51, 52, 54, 55]));
+        expect(out.rev.lesser).toBe(revOf([51, 52, 54, 55, 56]));
+    });
+
+    test('an Early Access game with no update for 24 months or more is a lesser-known bad game, unless it is a known one', () => {
+        const rows = [
+            { appid: 60, status: 'ok', stale: 24 },
+            { appid: 61, status: 'ok', stale: 23 },
+            { appid: 62, status: 'ok', reviews: 'Mixed', nrev: 5 },
+            { appid: 63, status: 'ok', stale: 60, reviews: 'Mixed', nrev: 900 },
+            { appid: 64, status: 'ok', stale: 36 },
+            { appid: 64, status: 'ok' },                       // updated since, the last row wins
+            { appid: 65, status: 'ok', stale: 120 },
+            { appid: 65, status: 'gone' },
+            { appid: 66, status: 'ok', stale: 48 },
+        ];
+        const bad = lastRows([{ appid: 62, in: true }, { appid: 63, in: true }]);
+        const out = buildPresets(rows, TODAY, null, { bad: bad });
+        expect(out.bad).toEqual([63]);
+        expect(out.lesser).toEqual([60, 62, 66]);           // the scan's order
+        expect(buildPresets(rows, TODAY).lesser).toEqual([60, 63, 66]);
     });
 
     test("Denuvo's anti-cheat counts as anti-cheat only, its DRM as Denuvo", () => {
@@ -257,5 +269,43 @@ test.describe('Built-in lists — data build (unit)', () => {
         expect(revOf([3, 1, 2])).toBe(revOf([1, 2, 3]));
         expect(revOf([1, 2, 3])).not.toBe(revOf([1, 2, 3, 4]));
         expect(revOf([1, 2, 3])).not.toBe(revOf([1, 2, 4]));
+    });
+
+    test('dlc.json lists each ok game\'s DLCs from its last row, and counts the games read before the scan read DLCs', () => {
+        const out = buildDlc([
+            { appid: 1, ts: 50, status: 'ok' },                                  // before DLCs were read
+            { appid: 2, ts: 100, status: 'ok', demos: [9] },                     // the first such row marks since
+            { appid: 3, ts: 120, status: 'ok', dlc: [31, 32, 31, 3, 'x'] },      // dupes, itself, junk dropped
+            { appid: 4, ts: 130, status: 'ok', dlc: [41] },
+            { appid: 4, ts: 140, status: 'gone' },                               // a page that went away
+            { appid: 5, ts: 110, status: 'ok', dlc: [51] },
+            { appid: 5, ts: 150, status: 'ok', dlc: [52] },                      // the last row wins
+        ]);
+        expect(out.since).toBe(100);
+        expect(out.dlc).toEqual({ 3: [31, 32], 5: [52] });
+        expect(out.stale).toBe(1);
+    });
+
+    test('dlc.json with no row read since the scan learned DLCs counts every ok game as stale', () => {
+        const out = buildDlc([{ appid: 1, ts: 50, status: 'ok' }, { appid: 2, ts: 60, status: 'gone' }]);
+        expect(out).toEqual({ dlc: {}, since: null, stale: 1 });
+    });
+
+    test('dlc.json adds the DLCs Steam names a parent for to that ok game, once', () => {
+        const rows = [
+            { appid: 1, ts: 100, status: 'ok', dlc: [11] },
+            { appid: 2, ts: 100, status: 'ok' },
+            { appid: 3, ts: 100, status: 'gone' },
+        ];
+        const parents = { 11: 1, 12: 1, 21: 2, 2: 2, 31: 3, 41: 4, x: 1 };   // listed, new, on a game with none, itself, a gone game, an unscanned one, junk
+        expect(buildDlc(rows, parents).dlc).toEqual({ 1: [11, 12], 2: [21] });
+    });
+
+    test('a folder counts each game once, and one with fewer than two lists is left out', () => {
+        const out = { bad: [1, 2, 3], lesser: [3, 4], denuvo: [5], anticheat: [], eularetro: [6], eula: [6, 7] };
+        expect(foldersOf(out)).toEqual({
+            bad: { lists: ['bad', 'lesser'], n: 4 },
+            eula: { lists: ['eularetro', 'eula'], n: 2 },
+        });
     });
 });

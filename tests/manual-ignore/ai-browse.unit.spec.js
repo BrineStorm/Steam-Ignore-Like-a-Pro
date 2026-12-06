@@ -11,6 +11,7 @@ vm.createContext(presets);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'presets.js'), 'utf8'), presets);
 const aiGames = presets.window.ILAP.aiGames;
 const aiKinds = presets.window.ILAP.aiKinds;
+const aiDemos = presets.window.ILAP.aiDemos;
 
 // The AI tab's level (src/manual-ignore/ai-browse.js) as a Node unit: which
 // games a page scan marks, blurs and queues, with what, and when it holds back. The page,
@@ -20,7 +21,7 @@ const aiKinds = presets.window.ILAP.aiKinds;
 // `clock`: { now } in place of the real time (only Date.now is read).
 function loadModule(clock) {
     const code = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'manual-ignore', 'ai-browse.js'), 'utf8');
-    const sandbox = { window: { ILAP: { ManualIgnore: {} } }, URLSearchParams };
+    const sandbox = { window: { ILAP: { ManualIgnore: {}, AI_SPARED_KEY: presets.window.ILAP.AI_SPARED_KEY } }, URLSearchParams };
     if (clock) sandbox.Date = { now: () => clock.now };
     vm.createContext(sandbox);
     loadEscape(sandbox);
@@ -67,8 +68,9 @@ function build(opts = {}) {
         watch: (l) => calls.watched.push(String(l.appid)),
         isEnabled: () => state.enabled,
         isLoggedIn: async () => { calls.login += 1; return state.loggedIn; },
-        aiGames: async (keep) => aiGames(DATA, keep),
-        aiKinds: async () => aiKinds(DATA),
+        aiGames: opts.aiGames || (async (keep) => aiGames(opts.data || DATA, keep)),
+        aiKinds: opts.aiKinds || (async () => aiKinds(opts.data || DATA)),
+        aiDemos: async () => aiDemos(opts.data || DATA),
         readAccount: async () => { calls.account += 1; return state.account; },
         readSpared: async (readAt) => {
             calls.spared += 1;
@@ -80,7 +82,7 @@ function build(opts = {}) {
             };
         },
         skip: (l, appid) => (opts.skip || []).includes(Number(appid)),
-        nameOf: (appid) => 'Game ' + appid,
+        nameOf: (appid) => (opts.names && opts.names[appid]) || 'Game ' + appid,
         enqueue: async (entries) => {
             calls.enqueued.push(entries);
             if (opts.onEnqueue) opts.onEnqueue(state, calls.enqueued.length);
@@ -93,6 +95,7 @@ function build(opts = {}) {
             calls.kinds = Object.assign(calls.kinds || {}, { [appid]: kind });
         },
         untag: () => { calls.untag += 1; },
+        auto: opts.auto,
     });
     ai.setOptions({ level: opts.level !== undefined ? opts.level : HIGH, keep: opts.keep || {} });
     return { ai, calls, state };
@@ -115,6 +118,59 @@ test.describe('ManualIgnore — AI games while browsing (unit)', () => {
             expect(e.name).toBe('Game ' + e.appid);
         }
         expect(calls.queued.map(q => [q.appid, q.index, q.ts])).toEqual([['10', 0, ts], ['20', 1, ts], ['30', 2, ts], ['40', 3, ts]]);
+    });
+
+    test("the Tags tab's shots are queued as auto 'tag'", async () => {
+        const { ai, calls } = build({ auto: 'tag' });
+        await ai.scan();
+        for (const e of calls.enqueued.flat()) expect(e.auto).toBe('tag');
+    });
+
+    test("a shot demo queues its game too, with no shot, unless the game is spent or on the page", async () => {
+        const data = {
+            ai: { 2025: [10, 11, 20, 21, 40, 41, 50, 51] },
+            aidemos: { 11: 10, 21: 20, 41: 40, 51: 50 },
+        };
+        const { ai, calls } = build({
+            data,
+            links: [11, 21, 40, 41, 51].map(a => link(a)),
+            account: account({ owned: [20] }),
+        });
+        await ai.scan();
+        // 20 owned, 40 shot on its own; 10 and 50 come with their demos.
+        expect(queuedIds(calls)).toEqual(['11', '21', '40', '41', '51', '10', '50']);
+        expect(calls.queued.map(q => q.appid)).toEqual(['11', '21', '40', '41', '51']);
+        expect(calls.enqueued[0].find(e => e.appid === '10')).toMatchObject({ name: 'Game 11', reason: 0, auto: true });
+
+        // The game is not queued again with its next demo.
+        calls.enqueued.length = 0;
+        ai.seen.clear();
+        await ai.scan();
+        expect(queuedIds(calls)).not.toContain('10');
+    });
+
+    test('a demo of a game wishlisted or spared by hand is left unshot and blurred', async () => {
+        const { ai, calls } = build({
+            data: { ai: { 2025: [11, 21, 31] }, aidemos: { 11: 10, 21: 20, 31: 30 } },
+            links: [11, 21, 31].map(a => link(a)),
+            account: account({ wishlist: [10] }),
+            spared: [20],
+        });
+        await ai.scan();
+        expect(queuedIds(calls)).toEqual(['31', '30']);
+        expect(calls.tagged.filter(([, blur]) => blur).map(([appid]) => appid)).toEqual(['11', '21']);
+    });
+
+    test("a demo's game is named without the demo's \"Demo\" word", async () => {
+        const names = { 11: 'Foo Demo', 21: 'Bar - Demo', 31: 'Baz (Demo)', 41: 'Pandemo' };
+        const { ai, calls } = build({
+            data: { ai: { 2025: [10, 11, 20, 21, 30, 31, 40, 41] }, aidemos: { 11: 10, 21: 20, 31: 30, 41: 40 } },
+            links: [11, 21, 31, 41].map(a => link(a)),
+            names,
+        });
+        await ai.scan();
+        const named = Object.fromEntries(calls.enqueued.flat().map(e => [e.appid, e.name]));
+        expect([named['10'], named['20'], named['30'], named['40']]).toEqual(['Foo', 'Bar', 'Baz', 'Pandemo']);
     });
 
     test('nothing queued at OFF, LOW or MEDIUM, with the master off, or signed out', async () => {
@@ -268,6 +324,32 @@ test.describe('ManualIgnore — AI games while browsing (unit)', () => {
         await ai.scan();
         expect(calls.tagged).toEqual([['10', true], ['20', true], ['40', true]]);
         expect(calls.enqueued).toHaveLength(1);
+    });
+
+    test("the Tags tab's switch: asked about the page's games, its flags name the tag, a new pick looks again", async () => {
+        const asked = [];
+        let picked = [20];
+        const { ai, calls } = build({
+            pageAppid: '99',
+            aiGames: async (keep, appids) => { asked.push(Array.from(appids)); return new Set(picked); },
+            aiKinds: async () => new Map([[20, 'tag:3964'], [30, 'tag:29482']]),
+            level: LOW,
+        });
+        ai.setOptions({ level: LOW, keep: {}, key: '3964' });
+        await ai.scan();
+        expect(asked[0]).toEqual(['10', '20', '30', '40']);
+        expect(calls.tagged).toEqual([['20', false]]);
+        expect(calls.kinds).toEqual({ 20: 'tag:3964' });
+        const before = calls.untag;
+        ai.setOptions({ level: LOW, keep: {}, key: '3964' });
+        expect(calls.untag).toBe(before);
+        picked = [20, 30];
+        ai.setOptions({ level: LOW, keep: {}, key: '3964,29482' });
+        expect(calls.untag).toBe(before + 1);
+        calls.tagged.length = 0;
+        await ai.scan();
+        expect(calls.tagged).toEqual([['20', false], ['30', false]]);
+        expect(calls.kinds[30]).toBe('tag:29482');
     });
 
     test('a page with no AI game reads nothing from Steam', async () => {
@@ -424,7 +506,7 @@ test.describe('ManualIgnore — AI games while browsing (unit)', () => {
 
     test('a missing hook fails at construction', () => {
         const AiBrowse = loadAiBrowse();
-        const fns = ['links', 'ready', 'watch', 'isEnabled', 'isLoggedIn', 'aiGames', 'aiKinds', 'readAccount',
+        const fns = ['links', 'ready', 'watch', 'isEnabled', 'isLoggedIn', 'aiGames', 'aiKinds', 'aiDemos', 'readAccount',
             'readSpared', 'skip', 'nameOf', 'enqueue', 'onQueued', 'tag', 'untag'];
         const deps = Object.fromEntries(fns.map(fn => [fn, () => {}]));
         expect(() => new AiBrowse(deps)).not.toThrow();
@@ -555,7 +637,7 @@ test.describe('AiSpared (unit)', () => {
     function load(initial) {
         const data = { ...initial };
         const sandbox = {
-            window: { ILAP: { ManualIgnore: {} } },
+            window: { ILAP: { ManualIgnore: {}, AI_SPARED_KEY: presets.window.ILAP.AI_SPARED_KEY } },
             URLSearchParams,
             chrome: { storage: { local: {
                 get: (k, cb) => setTimeout(() => cb({ [k]: data[k] }), 0),

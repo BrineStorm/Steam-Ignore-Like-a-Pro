@@ -34,15 +34,15 @@ function loadAutomatorClass() {
 // are the gate verdict and the ignore-API result (ignoreRes overrides the
 // plain ok/fail shape when a test needs the rateLimited flavour), the sale-reward
 // verdict and the notice's answer.
-function makeAutomator(Automator, { gateOk, ignoreOk, ignoreRes, reserve, ignore, reward, confirm, wishlisted, decide, isAi }) {
+function makeAutomator(Automator, { gateOk, ignoreOk, ignoreRes, reserve, ignore, reward, confirm, wishlisted, decide, isAi, tagsOf, byHand }) {
     const calls = { ignores: 0, toastRemoved: 0, visualsCleared: 0, statsSaved: [], rateReports: [],
         locked: 0, lockPending: [], intents: [], runIds: [], openRuns: new Set(), closedRuns: [],
-        prompts: 0, visuals: [] };
+        prompts: 0, visuals: [], details: [] };
     const a = new Automator({
         settings: { read: async () => ({}), subscribe: () => {}, disableQueue: async () => {} },
         ui: {
             clearStartPrompt: () => {},
-            applyVisuals: (type) => { calls.visuals.push(type); },
+            applyVisuals: (type, mode, detail) => { calls.visuals.push(type); calls.details.push(detail); },
             removeToast: () => { calls.toastRemoved++; },
             clearVisuals: () => { calls.visualsCleared++; },
             showAdvanceLock: (btn, pending) => { calls.locked++; calls.lockPending.push(pending); },
@@ -84,6 +84,8 @@ function makeAutomator(Automator, { gateOk, ignoreOk, ignoreRes, reserve, ignore
         },
         wishlist: { has: wishlisted || (async () => false) },
         ai: { isAi: isAi || (async () => false) },
+        tags: { tagsOf: tagsOf || (async () => []) },
+        byHand: { has: byHand || (async () => false) },
     });
     return { a, calls };
 }
@@ -97,11 +99,11 @@ test.describe('ExploreAutomator (unit)', () => {
             settings: a.settings, ui: a.ui, api: a.api, gate: a.gate, stats: a.stats,
             navGuard: a.nav, nameExtractor: a.nameExtractor, context: a.context,
             analyzer: a.analyzer, decisionEngine: a.decisionEngine, reward: a.reward, notice: a.notice,
-            runs: a.runs, wishlist: a.wishlist, ai: a.ai,
+            runs: a.runs, wishlist: a.wishlist, ai: a.ai, tags: a.tags, byHand: a.byHand,
         });
         expect(() => new Automator(deps())).not.toThrow();
         for (const name of ['ui', 'navGuard', 'context', 'analyzer', 'decisionEngine', 'gate', 'reward', 'notice',
-            'runs', 'wishlist', 'ai']) {
+            'runs', 'wishlist', 'ai', 'tags', 'byHand']) {
             const broken = Object.assign(deps(), { [name]: {} });
             expect(() => new Automator(broken), name).toThrow(`needs deps.${name}`);
         }
@@ -177,6 +179,7 @@ test.describe('ExploreAutomator (unit)', () => {
             gateOk: true, ignoreOk: true, decide: spare, isAi: () => new Promise(r => { release = r; }),
         });
         const pass = a._executeLogic('123');
+        while (!release) await Promise.resolve();   // the AI check is under way
         a._stopAutomation();
         release(true);
         await pass;
@@ -189,6 +192,79 @@ test.describe('ExploreAutomator (unit)', () => {
         const { a, calls } = makeAutomator(Automator, { gateOk: true, ignoreOk: true, decide: spare, isAi: async () => true });
         await Promise.all([a._executeLogic('123'), a._executeLogic('123')]);
         expect(calls.ignores).toBe(1);
+    });
+
+    // ---- the Tags tab's HIGH level: a matched tag goes whatever its reviews ----
+
+    test('a spared game with a matched tag is ignored, and the mark names the tags', async () => {
+        const Automator = loadAutomatorClass();
+        const { a, calls } = makeAutomator(Automator, {
+            gateOk: true, ignoreOk: true, decide: spare,
+            tagsOf: async () => [{ id: 3964, name: 'Pixel Graphics' }, { id: 29482, name: 'Souls-like' }],
+        });
+        await a._executeLogic('123');
+        expect(calls.ignores).toBe(1);
+        expect(calls.visuals).toEqual(['IGNORE']);
+        expect(JSON.parse(JSON.stringify(calls.details))).toEqual([{ by: 'tag', tags: ['Pixel Graphics', 'Souls-like'] }]);
+    });
+
+    test('an AI game is marked as the AI filter\'s, and its tags are not read', async () => {
+        const Automator = loadAutomatorClass();
+        let asked = 0;
+        const { a, calls } = makeAutomator(Automator, {
+            gateOk: true, ignoreOk: true, decide: spare, isAi: async () => true,
+            tagsOf: async () => { asked++; return [{ id: 1, name: 'X' }]; },
+        });
+        await a._executeLogic('123');
+        expect(asked).toBe(0);
+        expect(JSON.parse(JSON.stringify(calls.details))).toEqual([{ by: 'ai' }]);
+    });
+
+    test('a spared game with no matched tag, or a failed tag read, stays spared', async () => {
+        const Automator = loadAutomatorClass();
+        for (const tagsOf of [async () => [], async () => { throw new Error('no page'); }]) {
+            const { a, calls } = makeAutomator(Automator, { gateOk: true, ignoreOk: true, decide: spare, tagsOf });
+            await a._executeLogic('123');
+            expect(calls.ignores).toBe(0);
+            expect(calls.visuals).toEqual(['NEGATIVE']);
+        }
+    });
+
+    test('a spared game the user un-ignored by hand is left to its reviews, and so on a failed read', async () => {
+        const Automator = loadAutomatorClass();
+        for (const byHand of [async () => true, async () => { throw new Error('no storage'); }]) {
+            let asked = 0;
+            const { a, calls } = makeAutomator(Automator, {
+                gateOk: true, ignoreOk: true, decide: spare, byHand,
+                isAi: async () => { asked++; return true; },
+                tagsOf: async () => { asked++; return [{ id: 1, name: 'X' }]; },
+            });
+            await a._executeLogic('123');
+            expect(asked).toBe(0);
+            expect(calls.ignores).toBe(0);
+            expect(calls.visuals).toEqual(['NEGATIVE']);
+        }
+    });
+
+    test('a game the reviews condemn goes even if un-ignored by hand once', async () => {
+        const Automator = loadAutomatorClass();
+        let asked = 0;
+        const { a, calls } = makeAutomator(Automator, {
+            gateOk: true, ignoreOk: true, byHand: async () => { asked++; return true; },
+        });
+        await a._executeLogic('123');
+        expect(asked).toBe(0);
+        expect(calls.ignores).toBe(1);
+    });
+
+    test('a game the reviews condemn has a plain mark', async () => {
+        const Automator = loadAutomatorClass();
+        const { a, calls } = makeAutomator(Automator, {
+            gateOk: true, ignoreOk: true, tagsOf: async () => [{ id: 1, name: 'X' }],
+        });
+        await a._executeLogic('123');
+        expect(calls.ignores).toBe(1);
+        expect(calls.details).toEqual([null]);
     });
 
     test('a failed wishlist read is a failed ignore: no POST, no mark', async () => {
@@ -744,7 +820,7 @@ test.describe('ExploreAutomator (unit)', () => {
         });
 
         // run() itself still rejects — it stays awaitable for these units.
-        await expect(a.run()).rejects.toThrow('Extension context invalidated');
+        await expect(Promise.resolve(a.run())).rejects.toThrow('Extension context invalidated');
 
         const leaked = [];
         const onUnhandled = (e) => leaked.push(e);

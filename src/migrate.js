@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Two profile migrations, in the service worker on Chromium and the background
+// Four profile migrations, in the service worker on Chromium and the background
 // script on Firefox (the `--test` build replaces it with an empty worker):
 //
 //  1. the default `ilap_surface_mode` on install and update — a fresh install
 //     gets the on-page widget, a profile from a build without the key keeps the
 //     toolbar popup;
-//  2. reaping the service worker's sessionid cache where no worker exists.
+//  2. dropping the settings sections' fold state on update, as the sections
+//     no longer fold;
+//  3. reaping the service worker's sessionid cache where no worker exists;
+//  4. the news dots' seen marks (src/news.js): all seen on install, armed on
+//     an update.
 (function () {
     'use strict';
+    const News = window.ILAP.News;
 
     // The onStartup re-assert below yields to an install/update in this lifetime.
     let installEventSeen = false;
@@ -20,6 +25,8 @@
             // the key. ilap_intro_glow highlights the easy-to-miss chevron until
             // its first click.
             chrome.storage.local.set({ ilap_surface_mode: 'widget', ilap_intro_glow: true });
+            // Nothing is news to a new user.
+            chrome.storage.local.set({ [News.KEY]: News.allSeen() });
         } else if (details.reason === 'update') {
             // A missing key: a build that only had the popup, so keep it. A value
             // present is the user's. ilap_update_glow is a one-shot highlight for
@@ -32,6 +39,14 @@
                     chrome.storage.local.set({ ilap_surface_mode: 'popup', ilap_update_glow: true });
                 }
             });
+            // A profile from a build before the news dots has seen no menu, so
+            // every menu with news lights up. A stored value is kept.
+            chrome.storage.local.get(News.KEY, (d) => {
+                if (chrome.runtime.lastError || d[News.KEY] != null) return;
+                chrome.storage.local.set({ [News.KEY]: {} });
+            });
+            // The settings sections fold no more, so their fold state is dead.
+            chrome.storage.local.remove(['ilap_dq_open', 'ilap_mi_open']);
         }
     });
 

@@ -7,7 +7,7 @@
 
     // The Classic Discovery Queue's red IGNORED frame on the own page of a game
     // a list ignored, with what ignored it in the tooltip: a curator list, a
-    // built-in list, a bundle, or the AI tab's HIGH level while browsing.
+    // built-in list, a bundle, or the AI or Tags tab's HIGH level while browsing.
     // Steam's Ignore button decides: the frame shows while the page says the
     // game is ignored and goes as soon as it says otherwise. On a Classic
     // Discovery Queue page it outranks the Queue Helper's verdict on the same
@@ -15,7 +15,7 @@
     // the built-in lists' names (ui/popup_presets.js), and boots itself.
 
     const PRESET_PREFIX = 'preset_';
-    const AI_PREFIX = 'ai_';
+    const AI_PREFIX = window.ILAP.AI_LIST_PREFIX;
     const BUNDLE_RE = /^(bundle|sub)_(\d+)$/;
     const CURATOR_RE = /^\d+$/;
     // The kinds whose name is read from Steam when it is not stored.
@@ -25,6 +25,7 @@
         preset: 'list_frame_preset',
         bundle: 'list_frame_bundle',
         auto: 'list_frame_auto',
+        tag: 'list_frame_tag',
     };
 
     // The list a log entry names, or null for a hand or a queue helper (pure).
@@ -43,7 +44,8 @@
     // ignores since its last rollback:
     //   - the newest one a list made;
     //   - else a list that covers it, over a hand, a queue helper and a shot;
-    //   - else a shot of the AI tab's HIGH level.
+    //   - else a shot of the AI tab's HIGH level ('auto') or the Tags tab's
+    //     ('tag': its entry's `auto` is 'tag', an older entry's true is the AI tab's).
     // A rollback with no ignore of ours after it leaves no frame.
     function listReason(log, appid, covered) {
         const id = String(appid);
@@ -62,14 +64,15 @@
         if (rolledBack && !since.length) return null;
         if (covered && covered.length) return covered[0];
         const shot = since.find(e => e.auto);
-        return shot ? { kind: 'auto', ts: shot.ts } : null;
+        return shot ? { kind: shot.auto === 'tag' ? 'tag' : 'auto', ts: shot.ts } : null;
     }
 
     // The lists run to their end that have the game (pure, unit-tested): the
     // built-in lists done at the shipped version, less the games an AI list's
-    // done mark kept out ('+t' translation, '+l' in game), then the finished
-    // bundles. `data` = data/presets.json, `done` = { <key>: done mark },
-    // `bundles` = ilap_ignored_bundles, `aiGames` = ILAP.aiGames.
+    // done mark kept out ('+t' translation, '+l' in game, '+r' disclosure
+    // removed), then the finished bundles. `data` = data/presets.json,
+    // `done` = { <key>: done mark }, `bundles` = ilap_ignored_bundles,
+    // `aiGames` = ILAP.aiGames.
     function listsCovering(appid, { data, done, bundles, aiGames }) {
         const id = String(appid);
         const has = (list) => Array.isArray(list) && list.some(a => String(a) === id);
@@ -78,11 +81,11 @@
         for (const key of Object.keys(revs)) {
             const mark = done[key];
             if (typeof mark !== 'string') continue;
-            const [base, ...tags] = mark.split('+');
+            const base = mark.split('+')[0];
             if (base !== revs[key]) continue;
             const listed = key.indexOf(AI_PREFIX) === 0
                 ? has((data.ai || {})[key.slice(AI_PREFIX.length)])
-                    && aiGames(data, { translation: tags.includes('t'), ingame: tags.includes('l') }).has(Number(id))
+                    && aiGames(data, window.ILAP.keepOfRev(mark)).has(Number(id))
                 : has(data[key]);
             if (listed) out.push({ kind: 'preset', key });
         }

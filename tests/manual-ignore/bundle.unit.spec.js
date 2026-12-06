@@ -69,26 +69,29 @@ test.describe('BundleRequests (unit)', () => {
         const toasts = [];
         const staged = [];
         const reads = [];
+        const flown = [];
         const req = new MI.BundleRequests(Object.assign({
             read: async (ref) => { reads.push(ref); return { name: 'Pack', apps: [{ appid: '1' }, { appid: '2' }] }; },
             stage: async (spec) => { staged.push(spec); return { kind: 'added' }; },
             isDone: () => false,
             isLoggedIn: async () => true,
-            toast: (key, params) => toasts.push(params ? [key, params] : key),
+            toast: (key, params, from) => { toasts.push(params ? [key, params] : key); if (from) flown.push(from); },
         }, over));
-        return { req, toasts, staged, reads, MI };
+        return { req, toasts, staged, reads, flown, MI };
     }
-    const intent = (id, reason = 0) => ({ bundle: { kind: 'bundle', id }, reason });
+    const intent = (id, reason = 0) => ({ bundle: { kind: 'bundle', id }, reason, linkElement: 'capsule-' + id });
 
-    test('the first swipe only asks for a second one; the second stages the bundle', async () => {
-        const { req, toasts, staged, reads } = make();
+    test('the first swipe only asks for a second one; the second stages the bundle and flies it into the card', async () => {
+        const { req, toasts, staged, reads, flown } = make();
         await req.request(intent('232'));
         expect(toasts).toEqual(['bundle_swipe_again']);
         expect(reads).toEqual([]);
+        expect(flown).toEqual([]);
         await req.request(intent('232', 2));
         expect(staged).toEqual([{ kind: 'bundle', id: '232', name: 'Pack',
             apps: [{ appid: '1' }, { appid: '2' }], reason: 2 }]);
         expect(toasts[1]).toEqual(['bundle_queued', { name: 'Pack', n: 2 }]);
+        expect(flown).toEqual(['capsule-232']);
     });
 
     test('a swipe on another bundle, or one past the window, asks again', async () => {
@@ -105,10 +108,12 @@ test.describe('BundleRequests (unit)', () => {
     test('each outcome has its card; nothing to read says so', async () => {
         for (const [kind, card] of [['merged', 'bundle_queued'], ['queued', 'bundle_already_queued'],
             ['full', 'bundle_queue_full'], ['empty', 'bundle_unreadable']]) {
-            const { req, toasts } = make({ stage: async () => ({ kind }) });
+            const { req, toasts, flown } = make({ stage: async () => ({ kind }) });
             await req.request(intent('9'));
             await req.request(intent('9'));
             expect([].concat(toasts[1])[0], kind).toBe(card);
+            // Only a bundle that went into the queue flies into its card.
+            expect(flown.length, kind).toBe(kind === 'merged' ? 1 : 0);
         }
         const { req, toasts, staged } = make({ read: async () => null });
         await req.request(intent('9'));
@@ -142,15 +147,34 @@ test.describe('fetchBundle (unit)', () => {
     function load(answer, config = '{"LANGUAGE":"russian","COUNTRY":"RU"}') {
         const asked = [];
         const paced = [];
+        const penalties = [];
         const { MI, sandbox } = loadMI({
             document: { cookie: 'Steam_Language=german', getElementById: () => ({ dataset: { config } }) },
             AbortController, setTimeout, clearTimeout,
             fetch: async (url) => { asked.push(url); return answer; },
         });
         vm.runInContext(src('steam-net.js'), sandbox);
-        sandbox.window.ILAP.IgnoreGate = { paceRead: async () => { paced.push(1); } };
-        return { fetchBundle: MI.fetchBundle, asked, paced };
+        sandbox.window.ILAP.IgnoreGate = {
+            paceRead: async () => { paced.push(1); },
+            reportRateLimited: async (ms) => { penalties.push(ms); },
+        };
+        return { fetchBundle: MI.fetchBundle, asked, paced, penalties };
     }
+
+    test('a 429 on the bundle read raises the shared penalty with its Retry-After in ms, 0 with none', async () => {
+        const limited = (retryAfter) => ({ ok: false, status: 429,
+            headers: { get: (h) => (h === 'Retry-After' ? retryAfter : null) } });
+        const timed = load(limited('12'));
+        expect(await timed.fetchBundle({ kind: 'bundle', id: '232' })).toBe(null);
+        expect(timed.penalties).toEqual([12000]);
+        const bare = load(limited(null));
+        expect(await bare.fetchBundle({ kind: 'sub', id: '648168' })).toBe(null);
+        expect(bare.penalties).toEqual([0]);
+        // Any other refusal leaves the penalty alone.
+        const refused = load({ ok: false, status: 500, headers: { get: () => '12' } });
+        expect(await refused.fetchBundle({ kind: 'bundle', id: '232' })).toBe(null);
+        expect(refused.penalties).toEqual([]);
+    });
 
     test('games and DLC with their names, the bundle name, one paced read', async () => {
         const body = { response: { store_items: [{ name: 'Middle-earth', included_items: { included_apps: [

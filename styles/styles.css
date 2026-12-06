@@ -19,6 +19,7 @@
     font-weight: 800; 
     border-radius: 4px 0 0 0; /* Rounded top-left corner only */
     text-transform: uppercase;
+    white-space: nowrap;
     text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
     
     /* Z-Index Strategy: 
@@ -32,6 +33,14 @@
     animation: ilap-pop-in 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
     transform-origin: bottom right;
     line-height: 1;
+    /* No wider than its capsule (L12): a long tag label ends in an ellipsis. */
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.ilap-ignored-overlay[data-ilap-label] > .ilap-badge-label {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* The IGNORED badge and the crossed AI mark grow with their capsule.
@@ -55,7 +64,7 @@
    small capsule and hides it while a hover trailer plays. This gives its size,
    which grows with the capsule (14% of the layer's height, 18px to 34px), its
    colour, the level's as on the AI tab's slider (Low blue, Medium yellow, High
-   red, from <html data-ilap-ai-level>, manual-ignore/main.js), a warning sign
+   orange, Max red, from <html data-ilap-ai-level>, manual-ignore/main.js), a warning sign
    for its icon and its words. It stands under Steam's flag when the capsule
    has one. The layer it rides covers the flag's holder, takes no pointer, and
    sits over the blur veil (40) and a shot (49), so the flag stays sharp. */
@@ -67,17 +76,77 @@
     container-type: size;
 }
 :root {
-    --ilap-ai-bg: #ffd21a;
+    --ilap-ai-bg: #e6d34a;
     --ilap-ai-ink: #111111;
     --ilap-ai-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23111' fill-rule='evenodd' d='M10 1.2 19.4 18.4H.6zM8.9 6.6h2.2l-.35 6.4h-1.5zM8.9 14.4h2.2v2.2H8.9z'/%3E%3C/svg%3E");
 }
 :root[data-ilap-ai-level="1"] {
     --ilap-ai-bg: #1a9fff;
 }
-:root[data-ilap-ai-level="3"] {
+:root[data-ilap-ai-level="4"] {
     --ilap-ai-bg: #e3261f;
     --ilap-ai-ink: #ffffff;
     --ilap-ai-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M10 1.2 19.4 18.4H.6zM8.9 6.6h2.2l-.35 6.4h-1.5zM8.9 14.4h2.2v2.2H8.9z'/%3E%3C/svg%3E");
+}
+:root[data-ilap-ai-level="3"] {
+    --ilap-ai-bg: #ff7a1a;
+}
+/* The Tags tab's flag (manual-ignore/ai-marks.js, kind tag:<id>): the tag's
+   name with a tag sign, its colour by the Tags tab's level as the AI flag's
+   is by the AI tab's. */
+:root {
+    --ilap-tag-bg: #e6d34a;
+    --ilap-tag-ink: #111111;
+    --ilap-tag-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23111' fill-rule='evenodd' d='M1.5 2.6c0-.6.5-1.1 1.1-1.1h6.6c.3 0 .6.1.8.3l8.2 8.2c.4.4.4 1.1 0 1.6l-6.6 6.6c-.4.4-1.1.4-1.6 0L1.8 10a1.1 1.1 0 0 1-.3-.8zM6 4.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z'/%3E%3C/svg%3E");
+}
+:root[data-ilap-tag-level="1"] {
+    --ilap-tag-bg: #1a9fff;
+}
+:root[data-ilap-tag-level="3"] {
+    --ilap-tag-bg: #e3261f;
+    --ilap-tag-ink: #ffffff;
+    --ilap-tag-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M1.5 2.6c0-.6.5-1.1 1.1-1.1h6.6c.3 0 .6.1.8.3l8.2 8.2c.4.4.4 1.1 0 1.6l-6.6 6.6c-.4.4-1.1.4-1.6 0L1.8 10a1.1 1.1 0 0 1-.3-.8zM6 4.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z'/%3E%3C/svg%3E");
+}
+/* A game page's own tags the Tags tab counts (manual-ignore/main.js
+   paintPageTags): an oval in Steam's tag row in the level's colour, as
+   Steam's own are in its blue. The text has the colour and the oval the same
+   at 20%, its hover Steam's own diagonal gradient in that colour. The shape
+   tells it from Steam's tags on Low, whose blue is near Steam's. */
+:root {
+    --ilap-tag-hit-ink: #ebdb6b;
+    --ilap-tag-hit-bg: rgba(230, 211, 74, 0.2);
+    --ilap-tag-hit-hover: linear-gradient(135deg, #cfbe43 0%, #716724 100%);
+}
+:root[data-ilap-tag-level="1"] {
+    --ilap-tag-hit-ink: #5cb8ff;
+    --ilap-tag-hit-bg: rgba(92, 184, 255, 0.2);
+    --ilap-tag-hit-hover: linear-gradient(135deg, #1a9fff 0%, #105f99 100%);
+}
+:root[data-ilap-tag-level="3"] {
+    --ilap-tag-hit-ink: #ff6b63;
+    --ilap-tag-hit-bg: rgba(255, 107, 99, 0.2);
+    --ilap-tag-hit-hover: linear-gradient(135deg, #e3261f 0%, #8a1712 100%);
+}
+.glance_tags.popular_tags a.app_tag[data-ilap-tag-hit] {
+    border-radius: 999px;
+    color: var(--ilap-tag-hit-ink);
+    background-color: var(--ilap-tag-hit-bg);
+    transition: border-radius .2s ease, background-color .25s ease, color .25s ease;
+}
+.glance_tags.popular_tags a.app_tag[data-ilap-tag-hit]:hover {
+    color: #ffffff;
+    background-color: transparent;
+    background-image: var(--ilap-tag-hit-hover);
+}
+@media (prefers-reduced-motion: reduce) {
+    .glance_tags.popular_tags a.app_tag[data-ilap-tag-hit] {
+        transition: none;
+    }
+}
+.ilap-ai-flag[data-kind^="tag:"] {
+    --ilap-ai-bg: var(--ilap-tag-bg);
+    --ilap-ai-ink: var(--ilap-tag-ink);
+    --ilap-ai-icon: var(--ilap-tag-icon);
 }
 /* Steam's own .ds_flag values, for a surface whose holder Steam does not flag
    (a React grid). Steam's rules for a surface outrank these and move the flag
@@ -119,9 +188,21 @@
         linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, .16)),
         var(--ilap-ai-bg);
     animation: ilap-ai-tag-in .25s ease-out;
+    /* A new level's colour fades in. */
+    transition: background-color .25s ease, color .25s ease;
 }
+/* 14% of a store capsule's height, and no more than its width allows: a tall
+   cell of a grid (the calendar's day with one game) wears the same flag as
+   the half cells beside it. */
 .ilap-ai-flagbox > .ilap-ai-flag {
-    --h: clamp(18px, 14cqh, 34px);
+    --h: clamp(18px, min(14cqh, 6.55cqw), 34px);
+}
+/* A long tag name ends in an ellipsis inside its capsule. In :where(), so a
+   max-width of Steam's that folds its flags still wins. */
+:where(.ilap-ai-flagbox > .ilap-ai-flag) {
+    max-width: calc(100cqw - var(--h) * 1.36);
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 /* Under Steam's own flag (IN LIBRARY, ON WISHLIST, IGNORED) when the holder has one. */
 .ds_flagged > .ilap-ai-flagbox > .ilap-ai-flag {
@@ -160,7 +241,7 @@
     gap: 4px;
 }
 .ilap-ai-mini {
-    --h: clamp(18px, 14cqh, 34px);
+    --h: clamp(18px, min(14cqh, 6.55cqw), 34px);
     position: absolute;
     left: 0;
     top: 14px;
@@ -225,8 +306,6 @@
     color: #b8c6d1;
 }
 .ilap-ai-note-text[hidden] { display: none; }
-/* A game marked by hand: our own line, so no quote's italics. */
-.ilap-ai-note-own { font-style: normal; }
 .ilap-ai-note-more {
     padding: 0;
     border: 0;
@@ -276,6 +355,12 @@
 .ilap-shot-aimark,
 .ilap-fly-aimark {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Cdefs%3E%3ClinearGradient id='s' gradientUnits='userSpaceOnUse' x1='2.54' y1='14.08' x2='19.46' y2='7.92'%3E%3Cstop offset='0' stop-color='%23e3261f' stop-opacity='0.8'/%3E%3Cstop offset='0.05' stop-color='%23e3261f'/%3E%3Cstop offset='1' stop-color='%23e93831'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='%23fff' d='M5.17 16.5 7.25 5.5H10.02L12.07 16.5H9.83L9.46 14.18H7.85L7.47 16.5ZM8.06 12.72H9.23L8.65 8.43ZM14.4 16.5V5.5H16.83V16.5Z'/%3E%3Cg fill='url%28%23s%29' opacity='.85'%3E%3Cpolygon points='2.88,15.02 20.04,9.52 18.88,6.32 2.2,13.14'/%3E%3Ccircle cx='2.54' cy='14.08' r='1'/%3E%3Ccircle cx='19.46' cy='7.92' r='1.7'/%3E%3C/g%3E%3C/svg%3E");
+}
+/* The Tags tab's shot (shot.js 'tag'): the tab's tag, white, struck through
+   by the AI mark's red slash. */
+.ilap-shot-tagmark,
+.ilap-fly-tagmark {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Cdefs%3E%3ClinearGradient id='s' gradientUnits='userSpaceOnUse' x1='2.54' y1='14.08' x2='19.46' y2='7.92'%3E%3Cstop offset='0' stop-color='%23e3261f' stop-opacity='0.8'/%3E%3Cstop offset='0.05' stop-color='%23e3261f'/%3E%3Cstop offset='1' stop-color='%23e93831'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='%23fff' fill-rule='evenodd' transform='translate%281.9 1.9%29 scale%28.9%29' d='M2.2 3.1c0-.5.4-.9.9-.9h6.3c.3 0 .5.1.7.3l7.7 7.7c.4.4.4.9 0 1.3l-6.3 6.3c-.4.4-.9.4-1.3 0L2.5 10.1a1 1 0 0 1-.3-.7zM7.9 6.4a1.5 1.5 0 1 0-3 0a1.5 1.5 0 1 0 3 0z'/%3E%3Cg fill='url%28%23s%29' opacity='.85'%3E%3Cpolygon points='2.88,15.02 20.04,9.52 18.88,6.32 2.2,13.14'/%3E%3Ccircle cx='2.54' cy='14.08' r='1'/%3E%3Ccircle cx='19.46' cy='7.92' r='1.7'/%3E%3C/g%3E%3C/svg%3E");
 }
 .ilap-ai-tag-ignored {
     filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, .9));
@@ -455,16 +540,9 @@
     border-color: #67c1f5 transparent transparent transparent;
 }
 
-/* Shown after a 1.5 s dwell, so a pass over the badge on the way to a click
-   doesn't flash it; hidden at once on leave (the base rule has no delay). */
-.ilap-ignored-overlay:hover .ilap-tooltip {
-    visibility: visible;
-    opacity: 1;
-    transition: opacity 0.2s ease-in-out 1.5s, visibility 0s linear 1.5s;
-}
-
-/* The tinted Steam flag's tooltip and the AI mark's (FloatTip in manual-ignore/ui.js): one element
-   on <body>, since inside Steam's greyed capsule it would be dimmed and clipped.
+/* The IGNORED badge's tooltip, the tinted Steam flag's and the AI mark's (FloatTip in
+   manual-ignore/ui.js): one element on <body>, since inside Steam's greyed capsule, or
+   the box around a bundle's capsules, it would be dimmed and clipped.
    `top`/`left` are the flag's top-left corner; it sits above that, arrow at its
    left. Same dwell as the badge's. */
 .ilap-tooltip.ilap-tooltip-floating {
@@ -647,11 +725,33 @@
 }
 
 .ilap-shot-aimark,
-.ilap-fly-aimark {
+.ilap-fly-aimark,
+.ilap-shot-tagmark,
+.ilap-fly-tagmark {
     background-position: center;
     background-size: contain;
     background-repeat: no-repeat;
     filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .7));
+}
+
+/* The Tags tab's stamp: where the ignored tag stands among the game's tags,
+   in the empty corner by the tag's tip, red like the slash. */
+.ilap-shot-rank {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    min-width: 1.5em;
+    height: 1.5em;
+    padding: 0 .3em;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: .75em;
+    border: .12em solid #fff;
+    background: #e3261f;
+    color: #fff;
+    font: 700 .4em/1 "Motiva Sans", Arial, sans-serif;
 }
 
 .ilap-shot-sixseven,
@@ -726,6 +826,118 @@
     opacity: 0;
     background: radial-gradient(circle, #fff 0%, #ff3b30 55%, rgba(255, 59, 48, 0) 72%);
     filter: drop-shadow(0 0 var(--t) #ff3b30);
+}
+
+/* A gesture's trail (shot.js GestureTrail). The swipes are the store
+   screenshots' on the design canvas, red for an ignore, blue for Already
+   Played. The bar fades in from its tail (--c0 to --c3), its glow is a
+   drop-shadow so the faded end has no outline. The un-ignore is the green
+   stroke of the MI demo clip. The script places the parts on the page and
+   grows them. In the top layer (a popover) the UA's popover look is undone. */
+.ilap-gesture-trail {
+    position: absolute;
+    /* Under the on-page widget's host (widget/main.js). */
+    z-index: 2147482999;
+    pointer-events: none;
+    overflow: clip;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    --trail: #ff3b30;
+    --c0: rgba(255, 45, 33, 0);
+    --c1: rgba(255, 45, 33, .3);
+    --c2: #ff2d21;
+    --c3: #ff5449;
+    --glow: drop-shadow(0 0 2px rgba(90, 0, 0, .7)) drop-shadow(0 0 10px #ff3b30) drop-shadow(0 0 26px rgba(255, 59, 48, .65));
+}
+.ilap-gesture-trail-played {
+    --trail: #3d7bff;
+    --c0: rgba(61, 123, 255, 0);
+    --c1: rgba(61, 123, 255, .3);
+    --c2: #3d7bff;
+    --c3: #aecbff;
+    --glow: drop-shadow(0 0 10px #3d7bff) drop-shadow(0 0 26px rgba(61, 123, 255, .5));
+}
+.ilap-gesture-trail-unignore {
+    --trail: #2fd45e;
+    --glow: drop-shadow(0 0 10px #2fd45e) drop-shadow(0 0 28px rgba(47, 212, 94, .55));
+}
+.ilap-trail-bar {
+    position: absolute;
+    border-radius: 99px;
+    transform-origin: left center;
+    background: linear-gradient(90deg, var(--c0) 0%, var(--c1) 12%, var(--c2) 34%, var(--c3) 100%);
+    filter: var(--glow);
+}
+.ilap-trail-ramp {
+    position: absolute;
+    overflow: visible;
+    filter: var(--glow);
+}
+.ilap-trail-ramp path {
+    fill: none;
+    stroke: var(--trail);
+    stroke-linecap: butt;
+    stroke-linejoin: round;
+}
+/* Only the opaque end is rounded: a round cap on a see-through segment
+   overlaps its neighbour and shows as a brighter dot at the seam. */
+.ilap-trail-ramp path:last-child { stroke-linecap: round; }
+.ilap-trail-head {
+    position: absolute;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #fff 0%, var(--trail) 55%, transparent 72%);
+    filter: drop-shadow(0 0 12px var(--trail));
+}
+
+/* Snow on (ui/snow.js): every swipe's head is a snowflake, white at its
+   heart and the snow button's blue at its tips and in its glow, whatever the
+   swipe's colour, turning as it goes. The un-ignore stroke gets a head only
+   then. The flake is a mask on ::before, so the head's drop-shadow glows
+   round its arms. The flake is the CFPB Design System's snowflake icon, CC0. */
+.ilap-gesture-trail-unignore .ilap-trail-head { display: none; }
+html[data-ilap-snow] .ilap-gesture-trail-unignore .ilap-trail-head { display: block; }
+html[data-ilap-snow] :is(.ilap-shot-head, .ilap-trail-head) {
+    background: none;
+    border-radius: 0;
+    --flake-tip: #4fb4ff;
+}
+html[data-ilap-snow] .ilap-trail-head { --trail: #4fb4ff; }
+html[data-ilap-snow] .ilap-shot-head { filter: drop-shadow(0 0 var(--t) #4fb4ff); }
+html[data-ilap-snow] :is(.ilap-shot-head, .ilap-trail-head)::before {
+    content: '';
+    position: absolute;
+    inset: -30%;
+    background: radial-gradient(circle, #fff 0%, #fff 35%, var(--flake-tip) 75%);
+    -webkit-mask: var(--ilap-flake) center / contain no-repeat;
+    mask: var(--ilap-flake) center / contain no-repeat;
+    animation: ilap-flake-turn .9s ease-out both;
+}
+html[data-ilap-snow] {
+    --ilap-flake: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 0 19 19'%3E%3Cpath d='M16.11 10.317a.554.554 0 0 1-.204.757l-1.83 1.053.943.545a.554.554 0 1 1-.554.96l-.953-.55-.003 2.13a.554.554 0 0 1-.554.553.554.554 0 0 1-.554-.555l.004-2.768-3.35-1.934v3.873l2.39 1.38a.554.554 0 0 1-.554.96l-1.837-1.06v1.094a.554.554 0 0 1-1.108 0V15.66l-1.837 1.06a.554.554 0 0 1-.554-.96l2.39-1.38v-3.873l-3.35 1.934.004 2.768a.554.554 0 0 1-.553.555h-.001a.554.554 0 0 1-.554-.553l-.003-2.13-.953.55a.554.554 0 1 1-.554-.96l.943-.545-1.83-1.054a.554.554 0 1 1 .553-.96l2.386 1.374 3.358-1.94L4.033 7.61 1.647 8.983a.554.554 0 1 1-.553-.961l1.83-1.053-.943-.545a.554.554 0 1 1 .554-.96l.953.55.003-2.13a.554.554 0 0 1 .554-.554.554.554 0 0 1 .554.555l-.004 2.768 3.35 1.935V4.715l-2.39-1.38a.554.554 0 0 1 .554-.96l1.837 1.06V2.341a.554.554 0 1 1 1.108 0v1.094l1.837-1.06a.554.554 0 0 1 .554.96l-2.39 1.38v3.873l3.35-1.935-.004-2.768a.554.554 0 0 1 .553-.554h.001a.554.554 0 0 1 .554.553l.003 2.13.953-.55a.554.554 0 1 1 .554.96l-.943.545 1.83 1.053a.554.554 0 1 1-.553.96L12.966 7.61 9.61 9.548l3.357 1.939 2.387-1.374a.554.554 0 0 1 .757.204z'/%3E%3C/svg%3E");
+}
+@keyframes ilap-flake-turn {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(120deg); }
+}
+/* And snow falls over the Classic Discovery Queue's window
+   (src/explore-queue/ui.js), the tiles of --ilap-snow in ui/popup.css. Its
+   fill is inline, so the tiles need !important. */
+html[data-ilap-snow] #ilap-toast {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='230' height='230'%3E%3Cdefs%3E%3Cpath id='f' d='M16.11 10.317a.554.554 0 0 1-.204.757l-1.83 1.053.943.545a.554.554 0 1 1-.554.96l-.953-.55-.003 2.13a.554.554 0 0 1-.554.553.554.554 0 0 1-.554-.555l.004-2.768-3.35-1.934v3.873l2.39 1.38a.554.554 0 0 1-.554.96l-1.837-1.06v1.094a.554.554 0 0 1-1.108 0V15.66l-1.837 1.06a.554.554 0 0 1-.554-.96l2.39-1.38v-3.873l-3.35 1.934.004 2.768a.554.554 0 0 1-.553.555h-.001a.554.554 0 0 1-.554-.553l-.003-2.13-.953.55a.554.554 0 1 1-.554-.96l.943-.545-1.83-1.054a.554.554 0 1 1 .553-.96l2.386 1.374 3.358-1.94L4.033 7.61 1.647 8.983a.554.554 0 1 1-.553-.961l1.83-1.053-.943-.545a.554.554 0 1 1 .554-.96l.953.55.003-2.13a.554.554 0 0 1 .554-.554.554.554 0 0 1 .554.555l-.004 2.768 3.35 1.935V4.715l-2.39-1.38a.554.554 0 0 1 .554-.96l1.837 1.06V2.341a.554.554 0 1 1 1.108 0v1.094l1.837-1.06a.554.554 0 0 1 .554.96l-2.39 1.38v3.873l3.35-1.935-.004-2.768a.554.554 0 0 1 .553-.554h.001a.554.554 0 0 1 .554.553l.003 2.13.953-.55a.554.554 0 1 1 .554.96l-.943.545 1.83 1.053a.554.554 0 1 1-.553.96L12.966 7.61 9.61 9.548l3.357 1.939 2.387-1.374a.554.554 0 0 1 .757.204z'/%3E%3C/defs%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.40)' transform='translate(59.2 200.0) rotate(38) scale(0.830) translate(-8.5 -9.5)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.45)' transform='translate(118.4 116.0) rotate(42) scale(0.678) translate(-8.5 -9.5)'/%3E%3Ccircle cx='63.0' cy='133.2' r='1.3' fill='rgba(230,242,255,0.38)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.32)' transform='translate(176.6 193.9) rotate(24) scale(0.475) translate(-8.5 -9.5)'/%3E%3Ccircle cx='42.6' cy='26.8' r='1.7' fill='rgba(230,242,255,0.52)'/%3E%3Ccircle cx='40.6' cy='106.0' r='2.3' fill='rgba(230,242,255,0.43)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.49)' transform='translate(195.4 196.6) rotate(17) scale(0.910) translate(-8.5 -9.5)'/%3E%3Ccircle cx='12.7' cy='62.4' r='1.7' fill='rgba(230,242,255,0.32)'/%3E%3C/svg%3E"),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cdefs%3E%3Cpath id='f' d='M16.11 10.317a.554.554 0 0 1-.204.757l-1.83 1.053.943.545a.554.554 0 1 1-.554.96l-.953-.55-.003 2.13a.554.554 0 0 1-.554.553.554.554 0 0 1-.554-.555l.004-2.768-3.35-1.934v3.873l2.39 1.38a.554.554 0 0 1-.554.96l-1.837-1.06v1.094a.554.554 0 0 1-1.108 0V15.66l-1.837 1.06a.554.554 0 0 1-.554-.96l2.39-1.38v-3.873l-3.35 1.934.004 2.768a.554.554 0 0 1-.553.555h-.001a.554.554 0 0 1-.554-.553l-.003-2.13-.953.55a.554.554 0 1 1-.554-.96l.943-.545-1.83-1.054a.554.554 0 1 1 .553-.96l2.386 1.374 3.358-1.94L4.033 7.61 1.647 8.983a.554.554 0 1 1-.553-.961l1.83-1.053-.943-.545a.554.554 0 1 1 .554-.96l.953.55.003-2.13a.554.554 0 0 1 .554-.554.554.554 0 0 1 .554.555l-.004 2.768 3.35 1.935V4.715l-2.39-1.38a.554.554 0 0 1 .554-.96l1.837 1.06V2.341a.554.554 0 1 1 1.108 0v1.094l1.837-1.06a.554.554 0 0 1 .554.96l-2.39 1.38v3.873l3.35-1.935-.004-2.768a.554.554 0 0 1 .553-.554h.001a.554.554 0 0 1 .554.553l.003 2.13.953-.55a.554.554 0 1 1 .554.96l-.943.545 1.83 1.053a.554.554 0 1 1-.553.96L12.966 7.61 9.61 9.548l3.357 1.939 2.387-1.374a.554.554 0 0 1 .757.204z'/%3E%3C/defs%3E%3Ccircle cx='7.0' cy='132.2' r='1.5' fill='rgba(230,242,255,0.25)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.34)' transform='translate(79.4 51.8) rotate(41) scale(0.499) translate(-8.5 -9.5)'/%3E%3Ccircle cx='93.5' cy='118.1' r='1.4' fill='rgba(230,242,255,0.24)'/%3E%3Ccircle cx='101.9' cy='14.3' r='1.7' fill='rgba(230,242,255,0.32)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.29)' transform='translate(116.8 23.7) rotate(39) scale(0.539) translate(-8.5 -9.5)'/%3E%3Ccircle cx='85.5' cy='131.0' r='1.0' fill='rgba(230,242,255,0.36)'/%3E%3Ccircle cx='120.9' cy='52.2' r='1.1' fill='rgba(230,242,255,0.23)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.30)' transform='translate(47.1 134.5) rotate(4) scale(0.591) translate(-8.5 -9.5)'/%3E%3Ccircle cx='44.2' cy='83.2' r='0.8' fill='rgba(230,242,255,0.29)'/%3E%3Ccircle cx='130.6' cy='14.5' r='1.4' fill='rgba(230,242,255,0.27)'/%3E%3Ccircle cx='132.7' cy='77.0' r='0.9' fill='rgba(230,242,255,0.23)'/%3E%3Ccircle cx='56.6' cy='64.7' r='1.3' fill='rgba(230,242,255,0.26)'/%3E%3C/svg%3E") !important;
+    animation: ilap-snowfall 24s linear infinite;
+}
+@keyframes ilap-snowfall {
+    from { background-position: 0 0, 40px 0; }
+    to { background-position: 0 690px, 40px 300px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    html[data-ilap-snow] #ilap-toast { animation: none; }
 }
 
 /* Steam's creator ignore (src/manual-ignore/creators-ui.js). An ignored

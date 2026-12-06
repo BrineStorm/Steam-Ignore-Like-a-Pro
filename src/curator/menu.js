@@ -7,26 +7,26 @@
 
     // How long the menu takes to fade out after a pick.
     const FADE_MS = 500;
-
-    // The button's states its one width has to fit: Add, Added with the square,
-    // the post-pick flash.
-    const FIT_STATES = [['curator_add_to_queue', false], ['curator_added_state', true], ['curator_added', true]];
+    // The button's tooltip, one per page on <body> beside the menu.
+    const TIP_ID = 'ilap-cur-tip';
 
     const isShown = (menu) => menu.classList.contains('open') && !menu.classList.contains('closing');
 
     // The filter menu of the curator button: what its rows say, where it sits,
-    // the button's width, and the mouse's and the keyboard's way through it. What
-    // a pick or a cross does is the caller's (curator/main.js).
+    // the button's queued and running marks, and the mouse's and the keyboard's
+    // way through it. What a pick or a cross does is the caller's (curator/main.js).
     //   t(key, params), esc(text)   the panel's language, src/escape.js
     //   filters                     window.ILAP_Filters (src/curator/filters.js)
     function createButtonMenu({ t, esc, filters }) {
+        // The row whose job runs now ('' when the lock names no job), or null.
+        let running = null;
         // `queued`: the filters of this curator's queued jobs. `types`: the review
         // types they cover (ILAP_Filters.coveredTypes). A queued filter is
-        // highlighted, and one those jobs cover is locked ("All except Recommended"
+        // underlined, and one those jobs cover is locked ("All except Recommended"
         // queued locks the two others, both of those queued locks it). Both kinds
         // take no pick until the job is removed or runs to its end. A queued one has
-        // the "In queue" pill and a cross that removes its job from here; Pause lives
-        // in the queue applet.
+        // a cross that removes its job from here, and its underline moves while the
+        // job runs. Pause lives in the queue applet.
         function rowsHtml(queued, types, undoneAgoMs) {
             // Soft ping-pong flag: this curator's ignores were rolled back via
             // undo within the warning window. Informational only — the rows
@@ -38,7 +38,6 @@
                 html += `<div class="ilap-curator-warn">⚠ ${esc(t('undo_restage_warning', { h: hours }))}</div>`;
             }
             const remove = esc(t('queue_remove'));
-            const pill = `<span class="ilap-opt-pill">${esc(t('curator_in_queue'))}</span>`;
             // The rows and the cross are the menu's items for the keyboard too
             // (wire: arrows, Enter, Escape). A queued or locked row takes
             // no pick and the arrows pass it. A locked one is aria-disabled; a
@@ -47,9 +46,12 @@
             return html + filters.FILTERS.map(f => {
                 const own = queued.has(f.value);
                 const locked = !own && !filters.filterToAdd(types, f.value);
-                const state = own ? ' active' : locked ? ' locked' : '';
-                const name = esc(t(f.key));
-                return `<div class="ilap-curator-opt${state}" role="menuitem" tabindex="-1"${locked ? ' aria-disabled="true"' : ''} data-value="${f.value}"><span class="ilap-opt-dot" style="${filters.fillStyle(f.value)}"></span><span class="ilap-opt-name">${name}${own ? pill : ''}</span>${own ? cross(name) : ''}</div>`;
+                const state = own ? ' active' + (running === f.value ? ' running' : '') : locked ? ' locked' : '';
+                // The row's sentence marks its review type or Already Played
+                // with asterisks ("Add *Not Recommended* games to …"): only that
+                // part takes the colour.
+                const name = esc(t(f.menuKey)).replace(/\*([^*]+)\*/g, (_, cat) => `<span class="ilap-opt-cat" style="${filters.colorStyle(f.value)}">${cat}</span>`);
+                return `<div class="ilap-curator-opt${state}" role="menuitem" tabindex="-1"${locked ? ' aria-disabled="true"' : ''} data-value="${f.value}"><span class="ilap-opt-name">${name}</span>${own ? cross(esc(t(f.key))) : ''}</div>`;
             }).join('');
         }
 
@@ -71,58 +73,77 @@
             return { menu, render };
         }
 
-        // The width of the menu's plain rows (no pill, no cross), read off an
-        // invisible copy so the menu's own min-width (synced to the button) never
-        // feeds back into the button.
-        function rowsWidth() {
-            const probe = document.createElement('div');
-            probe.className = 'ilap-curator-menu open';
-            probe.style.visibility = 'hidden';
-            probe.innerHTML = filters.FILTERS.map(f => `<div class="ilap-curator-opt"><span class="ilap-opt-dot"></span><span class="ilap-opt-name">${esc(t(f.key))}</span></div>`).join('');
-            document.body.appendChild(probe);
-            const w = probe.getBoundingClientRect().width;
-            probe.remove();
-            return w;
+        // The button's markup: the logo, the check a pick swaps it for, and the
+        // barber outline of a queued job. Its name is the tooltip (wire).
+        function buttonHtml(id, iconUrl, label) {
+            const name = esc(label);
+            return `<button type="button" id="${id}" aria-label="${name}">`
+                + `<img class="ilap-cur-logo" src="${iconUrl}" alt="">`
+                + '<svg class="ilap-cur-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+                + '<span class="ilap-cur-barber"></span></button>';
         }
 
-        // One fixed width for the button: the widest of its own states and of the
-        // menu's rows, so a pick or a queue change never moves it. A change that
-        // still moves it (a language switch, Steam's webfont arriving) animates
-        // over 0.3 s.
-        function fitWidth(btn) {
-            const lbl = btn.querySelector('.ilap-cur-label');
-            const square = btn.querySelector('.ilap-cur-sq');
-            const first = !btn.style.width;
-            const from = btn.getBoundingClientRect().width;
-            // A running animation would override the auto width being measured.
-            btn.getAnimations().forEach(a => a.cancel());
-            const text = lbl.textContent, sqHidden = square.hidden;
-            btn.style.width = 'auto';
-            let w = rowsWidth();
-            for (const [key, sq] of FIT_STATES) {
-                lbl.textContent = t(key);
-                square.hidden = !sq;
-                w = Math.max(w, btn.getBoundingClientRect().width);
-            }
-            lbl.textContent = text;
-            square.hidden = sqHidden;
-            w = Math.ceil(w);
-            btn.style.width = w + 'px';
-            if (first || Math.abs(from - w) < 0.5) return;
-            if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-            btn.animate([{ width: from + 'px' }, { width: w + 'px' }], { duration: 300, easing: 'ease' });
+        // The button's name, from the queue: what it adds, or that it is queued.
+        function name(btn, label) {
+            btn.setAttribute('aria-label', label);
+            const tip = document.getElementById(TIP_ID);
+            if (tip) tip.textContent = label;
         }
 
-        // Under the button, left edges aligned, at least as wide as the button. The
-        // menu can be wider (a queued row's pill and cross) and then grows to the
-        // right, or to the left when the window ends first.
+        // Under the button, right edges aligned, so it opens to the left. It
+        // shifts right only when the window ends first.
         function place(btn, menu) {
             const r = btn.getBoundingClientRect();
-            menu.style.top = (r.bottom + 9) + 'px';
-            // The fitted width, not r.width, which lags while the width animates.
-            menu.style.minWidth = (parseFloat(btn.style.width) || r.width) + 'px';
-            const room = document.documentElement.clientWidth - 8;
-            menu.style.left = Math.max(8, Math.min(r.left, room - menu.offsetWidth)) + 'px';
+            menu.style.top = (r.bottom + 4) + 'px';
+            menu.style.left = Math.max(8, r.right - menu.offsetWidth) + 'px';
+        }
+
+        // The button's marks from the queue: `queued`, this page has a job in
+        // it; `run`, the row whose job runs now ('' for a lock that names no
+        // job), or null.
+        function mark(btn, menu, queued, run) {
+            running = queued ? run : null;
+            btn.classList.toggle('ilap-queued', !!queued);
+            btn.classList.toggle('ilap-running', running !== null);
+            menu.querySelectorAll('.ilap-curator-opt').forEach(row => {
+                row.classList.toggle('running', row.classList.contains('active') && row.dataset.value === running);
+            });
+        }
+
+        // The drain lease of `key` (Lease.LOCK_PREFIX + the job's curatorId):
+        // onLock(lock) with the live lock, or null, now and on every change. A
+        // lock that stops being renewed runs out unwritten, so a timer reads it
+        // again as it expires.
+        function watchLock(key, signal, onLock) {
+            let timer = 0;
+            const read = () => chrome.storage.local.get([key], (res) => {
+                if (signal.aborted) return;
+                const lock = res && res[key];
+                const left = lock ? (lock.expiresAt || 0) - Date.now() : 0;
+                clearTimeout(timer);
+                if (left > 0) timer = setTimeout(read, left + 50);
+                onLock(left > 0 ? lock : null);
+            });
+            const onChanged = (changes, area) => { if (area === 'local' && changes[key]) read(); };
+            chrome.storage.onChanged.addListener(onChanged);
+            signal.addEventListener('abort', () => {
+                clearTimeout(timer);
+                chrome.storage.onChanged.removeListener(onChanged);
+            }, { once: true });
+            read();
+        }
+
+        // The check that stands in for the logo a moment after a pick.
+        function flash(btn) {
+            // Disabled, the button lets go of a keyboard focus: it takes it back after.
+            const had = document.activeElement === btn;
+            btn.disabled = true;
+            btn.classList.add('ilap-done');
+            setTimeout(() => {
+                btn.classList.remove('ilap-done');
+                btn.disabled = false;
+                if (had && document.activeElement === document.body) btn.focus();
+            }, 1600);
         }
 
         // Wire open/close, option picking, the cross on a queued row, and dismissal
@@ -154,7 +175,32 @@
                 clearTimeout(fadeTimer);
                 fadeTimer = setTimeout(close, FADE_MS);
             };
+            // Our tooltip in place of the browser's: the button's name, under
+            // it, on a hover or a keyboard focus, gone while the menu is open.
+            // aria-hidden, since the name is the button's aria-label already.
+            const tip = document.createElement('span');
+            tip.id = TIP_ID;
+            tip.className = 'ilap-cur-tip';
+            tip.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(tip);
+            const hideTip = () => tip.classList.remove('shown');
+            const showTip = () => {
+                if (isShown(menu)) return;
+                tip.textContent = btn.getAttribute('aria-label') || '';
+                const r = btn.getBoundingClientRect();
+                const room = document.documentElement.clientWidth - tip.offsetWidth - 8;
+                tip.style.top = (r.bottom + 6) + 'px';
+                tip.style.left = Math.max(8, Math.min(r.left + (r.width - tip.offsetWidth) / 2, room)) + 'px';
+                tip.classList.add('shown');
+            };
+            btn.addEventListener('mouseenter', showTip);
+            btn.addEventListener('mouseleave', hideTip);
+            btn.addEventListener('focus', () => { if (btn.matches(':focus-visible')) showTip(); });
+            btn.addEventListener('blur', hideTip);
+            signal.addEventListener('abort', () => tip.remove(), { once: true });
+
             const open = () => {
+                hideTip();
                 close();
                 redraw();
                 menu.classList.add('open');
@@ -238,11 +284,11 @@
             document.addEventListener('click', (e) => {
                 if (!menu.contains(e.target) && !wrap.contains(e.target)) close();
             }, { signal });
-            window.addEventListener('scroll', close, { capture: true, signal });
-            window.addEventListener('resize', close, { signal });
+            window.addEventListener('scroll', () => { close(); hideTip(); }, { capture: true, signal });
+            window.addEventListener('resize', () => { close(); hideTip(); }, { signal });
         }
 
-        return { rowsHtml, build, fitWidth, place, wire, isShown };
+        return { rowsHtml, build, buttonHtml, name, place, mark, flash, watchLock, wire, isShown };
     }
 
     window.ILAP.Curator.createButtonMenu = createButtonMenu;

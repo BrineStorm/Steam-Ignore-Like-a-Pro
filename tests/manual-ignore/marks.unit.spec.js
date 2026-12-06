@@ -73,6 +73,22 @@ test.describe('ManualIgnore — mark models (unit)', () => {
         expect(marks.isAuto('400')).toBe(false);
     });
 
+    test("BadgeMarks: the switch that shot a game survives a reload, the AI tab's or the Tags tab's", () => {
+        const { BadgeMarks } = loadMarks();
+        const session = memorySession([['620', 0, 1, 1], ['400', 0, 2, 2], ['70', 0, 3, 7], ['80', 0, 4, '__proto__']]);
+        const marks = new BadgeMarks(session);
+        expect(marks.autoKind('620')).toBe('ai');
+        expect(marks.autoKind('400')).toBe('tag');
+        expect(marks.autoKind('70')).toBe(null);
+        expect(marks.autoKind('80')).toBe(null);
+        expect(marks.isAuto('400')).toBe(true);
+        marks.add('90', 0, 5, 'tag');
+        marks.add('91', 0, 6, true);
+        marks.save();
+        const back = new BadgeMarks(session);
+        expect(['620', '400', '90', '91'].map(a => back.autoKind(a))).toEqual(['ai', 'tag', 'tag', 'ai']);
+    });
+
     test('BadgeMarks: an unreadable session is an empty one', () => {
         const { BadgeMarks } = loadMarks();
         const marks = new BadgeMarks({ get: () => '{not json', set: () => {} });
@@ -114,12 +130,13 @@ test.describe('ManualIgnore — mark models (unit)', () => {
         const { BundleMarks } = loadMarks();
         const r = recorder();
         const bundles = new BundleMarks(r);
-        bundles.set(['bundle_232', 'sub_7', 'junk"]', 'app_5']);
+        const mark = { ts: 1 };
+        bundles.set({ bundle_232: mark, sub_7: mark, 'junk"]': mark, app_5: mark });
         expect(bundles.list()).toEqual(['bundle_232', 'sub_7']);
-        bundles.set(['sub_7']);
+        bundles.set({ sub_7: mark });
         expect(r.calls).toEqual([['unrender', 'bundle_232']]);
 
-        const link = (href, art) => ({ getAttribute: () => href, querySelector: () => (art ? {} : null) });
+        const link = (href, art) => ({ getAttribute: () => href, querySelector: () => (art ? {} : null), closest: () => null });
         const root = { querySelectorAll: () => [
             link('https://store.steampowered.com/sub/7/', true),
             link('/sub/7/', false),          // a text link: no gesture, no badge
@@ -131,6 +148,60 @@ test.describe('ManualIgnore — mark models (unit)', () => {
         expect(r.calls).toEqual([['render', 'sub_7', 0]]);
         bundles.hide();
         expect(r.calls.slice(1)).toEqual([['unrender', 'sub_7']]);
+    });
+
+    test('BundleMarks: the ignored games of every mark, a partial one badging no capsule, the games gone returned', () => {
+        const { BundleMarks } = loadMarks();
+        const r = recorder();
+        const bundles = new BundleMarks(r);
+        expect(bundles.set({
+            bundle_1: { ignored: { 10: 0, 20: 2, 'x"': 0 } },
+            sub_2: { ignored: { 30: 0 }, partial: true },
+        })).toEqual([]);
+        expect(bundles.list()).toEqual(['bundle_1']);
+        expect(bundles.games().sort()).toEqual(['10', '20', '30']);
+        expect([bundles.reason('10'), bundles.reason('20'), bundles.reason('99')]).toEqual([0, 2, undefined]);
+        expect(bundles.set({ sub_2: { ignored: { 30: 0 }, partial: true } }).sort()).toEqual(['10', '20']);
+        expect(r.calls).toEqual([['unrender', 'bundle_1']]);
+        r.calls.length = 0;
+        bundles.hide();
+        expect(r.calls).toEqual([['unrender', '30']]);
+    });
+
+    test('BundleMarks: a package row whose games a finished bundle ignored is badged, and loses it with them', () => {
+        const { BundleMarks } = loadMarks();
+        const r = recorder();
+        const bundles = new BundleMarks(r);
+        bundles.set({ bundle_1: { ignored: { 10: 0, 20: 2, 30: 2 } } });
+        // A capsule as Steam's bundle page lists it: the row with the
+        // package's id and games, the art link to /sub/ inside it.
+        const row = (href, attrs) => ({
+            getAttribute: () => href,
+            querySelector: () => ({}),
+            closest: (sel) => {
+                if (sel === '.ds_ignored') return attrs.grey ? {} : null;
+                const id = sel.match(/^\[(data-ds-\w+)="(\d+)"\]/);
+                return id && attrs[id[1]] === id[2] ? { getAttribute: (a) => attrs[a] } : null;
+            },
+        });
+        const root = { querySelectorAll: () => [
+            row('/sub/5/', { 'data-ds-packageid': '5', 'data-ds-appid': '10,20' }),
+            row('/sub/6/', { 'data-ds-packageid': '6', 'data-ds-appid': '20,30' }),
+            row('/sub/7/', { 'data-ds-packageid': '7', 'data-ds-appid': '10,99' }),
+            row('/sub/8/', { 'data-ds-packageid': '9', 'data-ds-appid': '10' }),   // another item's ids
+            row('/sub/9/', { 'data-ds-packageid': '9', 'data-ds-appid': '10', grey: true }),   // Steam's own grey
+            row('/bundle/4/', { 'data-ds-bundleid': '4', 'data-ds-appid': '10' }),
+        ] };
+        bundles.paint(root);
+        expect(r.calls).toEqual([['render', 'sub_5', 0], ['render', 'sub_6', 2], ['render', 'bundle_4', 0]]);
+        // A swipe on it is a no-op, like one on the bundle itself.
+        expect(bundles.has('sub_5')).toBe(true);
+        expect(bundles.list()).toEqual(['bundle_1', 'sub_5', 'sub_6', 'bundle_4']);
+        r.calls.length = 0;
+        // 20 rolled back: the rows with it lose their badge, the other stays.
+        bundles.set({ bundle_1: { ignored: { 10: 0, 30: 2 }, partial: true } });
+        expect(r.calls).toEqual([['unrender', 'bundle_1'], ['unrender', 'sub_5'], ['unrender', 'sub_6']]);
+        expect(bundles.list()).toEqual(['bundle_4']);
     });
 
     test('BundleMarks: with no mark the page is not read', () => {

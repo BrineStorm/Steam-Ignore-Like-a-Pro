@@ -256,11 +256,14 @@
         // catch for the same reason (serialChain hands the CALLER its rejection).
         // What rejects in practice is an extension update — this page's script
         // keeps running with no storage behind it — and one unhandled rejection
-        // per ignore is all it would produce.
+        // per ignore is all it would produce. The game's DLCs follow it
+        // once its log entry is in (src/dlc.js).
         const statsAdapter = {
             save: (name, appid) => {
                 I.saveStats(name, I.StatsLogic.SOURCE.DQ, appid);
+                const ts = Date.now();
                 I.IgnoreLog.append({ appid, name, source: 'dq' })
+                    .then(() => I.Dlc.follow(appid, name, ts))
                     .catch((e) => console.warn('[ILAP] ignore-log append failed:', e));
             }
         };

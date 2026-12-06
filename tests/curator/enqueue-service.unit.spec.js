@@ -73,7 +73,8 @@ const cacheOf = ({ state }) => ({
     put: async (id, obj) => { state.cachePut = obj; state.cache = obj; },
 });
 
-const build = (store, enumerator) => new EnqueueService({ store, cache: cacheOf(store), enumerator, filters, maxJobs: 3 });
+const build = (store, enumerator) => new EnqueueService({ store, cache: cacheOf(store), enumerator, filters,
+    dlc: { inline: async (appids) => appids }, maxJobs: 3 });
 
 test.describe('EnqueueService.stage (unit)', () => {
     test('adds a new job as enumerating and reports kind:added', async () => {
@@ -241,6 +242,24 @@ test.describe('EnqueueService.resolve (unit)', () => {
         expect(enumerator.calls).toBe(1);
         expect(store.state.cachePut).toMatchObject({ total: 3, name: 'Cur', apps });
         expect(store.state.updates.at(-1).patch).toMatchObject({ status: 'pending', total: 2 });
+    });
+
+    test('two picks of one curator in a row share one read, and the next one after it reads again', async () => {
+        const store = makeStore([seedJob(), seedJob({ id: 'j2', filter: 'informational' })]);
+        store.state.cache = null; store.state.cacheFresh = false;
+        const enumerator = makeEnum(apps, 3);
+        const svc = build(store, enumerator);
+        const [a, b] = await Promise.all([
+            svc.resolve('123', 'j1', 'Cur', 'not_recommended'),
+            svc.resolve('123', 'j2', 'Cur', 'informational'),
+        ]);
+        expect([a, b]).toEqual([{ ok: true }, { ok: true }]);
+        expect(enumerator.calls).toBe(1);
+        expect(store.state.updates.map(u => u.list)).toEqual([[10, 11], [12]]);
+
+        store.state.queue.push(seedJob({ id: 'j3' }));
+        await svc.resolve('123', 'j3', 'Cur', 'not_recommended');
+        expect(enumerator.calls).toBe(2);   // the stub's cache stays stale
     });
 
     test('job removed mid-enumeration: bail without writing cursor or status', async () => {

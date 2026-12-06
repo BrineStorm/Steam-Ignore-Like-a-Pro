@@ -78,6 +78,17 @@ test.describe('on-page widget — collapse to chevron', () => {
         await expect(page.locator('.ilap-chevron')).not.toHaveClass(/restored|gold/);
     });
 
+    test('news dot: on the chevron while a menu inside has news, gone once all are seen', async ({ context, page }) => {
+        // migrate.js writes {} on an update (the --test build has no migration).
+        await setExtensionStorage(context, { ilap_news_seen: {} });
+        await page.goto(searchUrl());
+        const chevron = page.locator('.ilap-chevron');
+        await expect(chevron).toHaveClass(/\bnews\b/);
+        await expect(page.locator('.ilap-chevron .ilap-news-dot')).toHaveCSS('opacity', '1');
+        await setExtensionStorage(context, { ilap_news_seen: { gear: '1.4.1', ai: '1.4.1' } });
+        await expect(chevron).not.toHaveClass(/\bnews\b/);
+    });
+
     test('chevron click slides the launcher out and persists the state', async ({ context, page }) => {
         await page.goto(searchUrl());
 
@@ -123,7 +134,7 @@ test.describe('on-page widget — collapse to chevron', () => {
         expect(data[KEY]).toBe(0);
     });
 
-    test('on a short screen the open panel caps to the viewport and scrolls', async ({ page }) => {
+    test('on a short screen the open panel caps to the viewport and scrolls, and so does the settings screen', async ({ page }) => {
         test.skip(!fs.existsSync(AUTH_FILE), 'no saved Steam session — run: npm run test:auth'); // panel is login-gated
 
         // The toolbar popup scrolls via the browser; the shadow panel must cap
@@ -135,9 +146,8 @@ test.describe('on-page widget — collapse to chevron', () => {
         await page.locator('.ilap-launcher').click();
         await expect(page.locator('.ilap-panel')).toHaveClass(/open/);
 
-        // Grow the content: open the settings tab and a subcategory inside it.
-        await page.locator('.ilap-panel #tab-settings').click();
-        await page.locator('.ilap-panel #mi-section > summary').click();
+        // Grow the content: open the AI tab.
+        await page.locator('.ilap-panel #tab-ai').click();
 
         const root = page.locator('.ilap-panel #popup-root');
         // Polled, not sampled once: the tab expands over an animation, and
@@ -154,6 +164,15 @@ test.describe('on-page widget — collapse to chevron', () => {
         // instead of running off the bottom.
         const box = await root.boundingBox();
         expect(box.y + box.height).toBeLessThanOrEqual(500);
+
+        // The settings screen keeps the cap, and its rows under it are
+        // reached by a scroll.
+        await page.locator('.ilap-panel #settings-btn').click();
+        await expect(root).toHaveClass(/\bset-in\b/);
+        await expect.poll(() => root.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+        const set = await root.boundingBox();
+        expect(set.y + set.height).toBeLessThanOrEqual(500);
+        expect(await root.evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
     });
 
     test('a dropdown left open when a page click closes the panel is shut on the next open', async ({ page }) => {
@@ -165,9 +184,9 @@ test.describe('on-page widget — collapse to chevron', () => {
         const panel = page.locator('.ilap-panel');
         await expect(panel).toHaveClass(/open/);
 
-        // Settings tab → Manual Ignore → the Default Ignore binding menu.
-        await panel.locator('#tab-settings').click();
-        await panel.locator('#mi-section > summary').click();
+        // Settings → the Default Ignore binding menu.
+        await panel.locator('#settings-btn').click();
+        await expect(panel.locator('#popup-root')).toHaveClass(/\bset-in\b/);
         await panel.locator('#default-key-display').click();
         const menu = panel.locator('#default-key-display ~ .select-menu');
         await expect(menu).toHaveClass(/open/);
@@ -178,7 +197,7 @@ test.describe('on-page widget — collapse to chevron', () => {
 
         await page.locator('.ilap-launcher').click();
         await expect(panel).toHaveClass(/open/);
-        await expect(panel.locator('#mi-section')).toHaveJSProperty('open', true); // accordions keep their state
+        await expect(panel.locator('#default-key-display')).toBeVisible(); // the settings screen keeps its place
         await expect(menu).not.toHaveClass(/open/);
     });
 

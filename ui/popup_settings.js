@@ -10,33 +10,13 @@
     // Shared HTML-escaper (src/escape.js, loaded first in popup.html + content_scripts).
     const esc = window.ILAP.Sanitizer.escapeHTML;
 
+    // A control's caption without the colon the translations end it with: in a
+    // row the control already follows its caption. Rendered as text, never via
+    // data-i18n, which applyDom would refill on every render, colon and all.
+    const caption = (key) => esc(t(key).replace(/\s*[:：]\s*$/, ''));
+
     // Surface helper (src/surface.js): ilap_surface_mode + Steam-client detection.
     const Surface = window.ILAP.Surface;
-
-    // Exclusive-<details> wiring for the settings subcategories (Discovery
-    // Queue ↔ Manual Ignore). Takes over the native summary toggle so opening one
-    // section collapses its sibling in the SAME synchronous frame — the native
-    // `toggle` event fires a frame late, which would flash both open for one paint
-    // (a jump to full height, then a snap). A SOLO collapse (nothing opening in its
-    // place) is marked so it gets the smooth content-preserving animation; the
-    // concurrent collapse triggered by opening the sibling stays unmarked so it
-    // snaps shut together. `skipSelector` names an in-summary control that owns its
-    // own click (the DQ master switch) and must not toggle it.
-    const wireExclusiveDetails = (section, sibling, skipSelector) => {
-        if (!section) return;
-        const summary = section.querySelector(':scope > summary');
-        if (!summary) return;
-        summary.addEventListener('click', (e) => {
-            // A forged click opens nothing: a section's state is a stored setting.
-            if (!e.isTrusted) { e.preventDefault(); return; }
-            if (skipSelector && e.target.closest(skipSelector)) return;
-            e.preventDefault();
-            const willOpen = !section.open;
-            section.classList.toggle('solo-collapse', !willOpen);
-            if (willOpen && sibling) sibling.open = false;
-            section.open = willOpen;
-        });
-    };
 
     // The swipe and circle glyphs (ui/icons.js), at the select rows' mini size.
     const Icons = window.ILAP_Icons;
@@ -98,12 +78,12 @@
         const entry = (labels || SHORTCUT_LABELS)[value];
         if (!entry) return '';
         const text = t(entry[0]);
-        if (entry[1] === null) return esc(text);
+        if (entry[1] === null) return `<span class="sd-text">${esc(text)}</span>`;
         // No trailing text arrow to swap out here: the localized circle label
         // ("Right-Click + Circle") never had one, so the glyph just follows it.
-        if (entry[1] === 'circle') return `${esc(text)} ${miniCircle('zz-' + slot)}`;
+        if (entry[1] === 'circle') return `<span class="sd-text">${esc(text)}</span>${miniCircle('zz-' + slot)}`;
         const stripped = text.replace(/\s*[→←➜]\s*$/, '');
-        return `${esc(stripped)} ${miniSwoosh(entry[1], 'sw-' + slot)}`;
+        return `<span class="sd-text">${esc(stripped)}</span>${miniSwoosh(entry[1], 'sw-' + slot)}`;
     }
 
     // The styled droplist drives the real <select> with a synthetic `change` of
@@ -169,7 +149,7 @@
         });
     }
 
-    // The language tab's pane: every translated language by its own name, two
+    // The language page: every translated language by its own name, two
     // to a row, the current one marked.
     function langGrid() {
         const i18n = window.ILAP.i18n;
@@ -185,11 +165,9 @@
 
     class SettingsManager {
         // deps.applyMasterInert: the panel-wide master-off rule, owned by popup_main.js.
-        // deps.foldLang(): folds the language tab and resolves once it is shut.
         constructor(root, deps) {
             this.root = root;
             this.applyMasterInert = deps.applyMasterInert;
-            this.foldLang = deps.foldLang || (() => Promise.resolve());
             this.container = root.getElementById('settings-placeholder');
             this.langPane = root.getElementById('lang-pane');
             this._bindLanguage();
@@ -227,10 +205,15 @@
             this.bindEvents(data || {});
         }
 
-        // Fills the language tab's pane, as the tab opens and on a change of
-        // language.
+        // Fills the language page, as the settings screen opens and on a
+        // change of language. A focus on the grid stays on the language picked.
         renderLang() {
-            if (this.langPane) this.langPane.innerHTML = langGrid();
+            const pane = this.langPane;
+            if (!pane) return;
+            const focused = pane.contains(this.root.activeElement);
+            pane.innerHTML = langGrid();
+            const cur = focused && pane.querySelector('.lang-opt.selected');
+            if (cur) cur.focus();
         }
 
         render() {
@@ -240,8 +223,8 @@
             // Steam desktop client, where there is no toolbar to host a popup —
             // the widget is forced there and the stored key is left untouched.
             const surfaceRow = Surface.isSteamClientUA(navigator.userAgent) ? '' : `
-                <div id="surface-row" data-master-exempt>
-                    <span class="surface-label" data-i18n="surface_mode">Interface:</span>
+                <div id="surface-row" class="seg-row" data-master-exempt>
+                    <span class="seg-cap">${caption('surface_mode')}</span>
                     <label class="wide-switch">
                         <input type="checkbox" id="surface-toggle" aria-labelledby="surface-popup-label">
                         <div class="wide-track">
@@ -252,10 +235,20 @@
                     </label>
                 </div>`;
 
+            // DLCs follow their game on every path (src/dlc.js), so the switch sits
+            // with the general settings, outside the per-feature sections.
             this.container.innerHTML = `
                 ${surfaceRow}
-                <details id="dq-section" class="settings-subcat">
-                    <summary>
+                <div class="stat-row dlc-follow-row">
+                    <span id="dlc-follow-label" data-i18n="dlc_follow">Auto-ignore DLCs along with the base game</span>
+                    <label class="switch">
+                        <input type="checkbox" id="dlc-follow" aria-labelledby="dlc-follow-label" aria-describedby="dlc-follow-tip">
+                        <span class="slider"></span>
+                    </label>
+                    <span class="dlc-follow-tip" id="dlc-follow-tip" role="tooltip" data-i18n="tooltip_dlc_follow">Already Played games keep their DLCs</span>
+                </div>
+                <div id="dq-section" class="settings-subcat">
+                    <div class="sec-head">
                         <div class="section-title" id="dq-section-title" data-i18n="your_discovery_queue">Classic Discovery Queue</div>
                         <!-- Own drawn tip, not a native title (in the widget the page
                              draws that, outside the panel). With no title, the switch
@@ -267,7 +260,7 @@
                             <span class="slider"></span>
                         </label>
                         <span class="dq-master-tip" id="dq-master-tip" role="tooltip" data-i18n="tooltip_dq_master">Master toggle for Classic Discovery Queue automation.</span>
-                    </summary>
+                    </div>
                     <div class="subcat-content">
                         <div id="q-sub-settings">
                             <!-- Our own drawn tooltip instead of the native title (see
@@ -283,8 +276,8 @@
                                 <span class="dq-next-tip" role="tooltip" data-i18n="tooltip_dq_next">Enable automatic transition ONLY when a game is successfully ignored.</span>
                             </div>
 
-                            <div style="margin-top: 8px;">
-                                <span id="q-mode-label" style="font-size: 12px; display: block; margin-bottom: 4px;" data-i18n="ignore_mode">Ignore Mode:</span>
+                            <div class="seg-row">
+                                <span id="q-mode-label" class="seg-cap">${caption('ignore_mode')}</span>
                                 <!-- Checked is the right half: named by the caption and that half. -->
                                 <label class="wide-switch">
                                     <input type="checkbox" id="q-mode-toggle" aria-labelledby="q-mode-label q-mode-every">
@@ -297,12 +290,12 @@
                             </div>
                         </div>
                     </div>
-                </details>
+                </div>
 
-                <details id="mi-section" class="settings-subcat">
-                    <summary>
+                <div id="mi-section" class="settings-subcat">
+                    <div class="sec-head">
                         <div class="section-title" data-i18n="section_manual_ignore">Manual Ignore</div>
-                    </summary>
+                    </div>
                     <div class="subcat-content">
                         <div class="stat-row">
                             <span id="mask-label" data-i18n="blur_ignored_covers">Blur ignored covers</span>
@@ -313,7 +306,17 @@
                         </div>
 
                         <div class="stat-row">
-                            <span id="default-key-label" style="flex: 1;" data-i18n="default_ignore">Default Ignore:</span>
+                            <span id="trail-label" data-i18n="gesture_trail">Show gesture trail</span>
+                            <label class="switch">
+                                <input type="checkbox" id="trail-toggle" aria-labelledby="trail-label">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+
+                        <!-- One grid for the three selects, so they share one width. -->
+                        <div class="select-grid">
+                        <div class="stat-row">
+                            <span id="default-key-label">${caption('default_ignore')}</span>
                             <div class="select-shell">
                                 <span class="select-display" id="default-key-display"></span>
                                 <select id="default-key" aria-labelledby="default-key-label">${shortcutOptions(BINDINGS)}</select>
@@ -321,7 +324,7 @@
                         </div>
 
                         <div class="stat-row">
-                            <span id="p-label" style="flex: 1;" data-i18n="already_played">Already Played:</span>
+                            <span id="p-label">${caption('already_played')}</span>
                             <div class="select-shell">
                                 <span class="select-display" id="platform-key-display"></span>
                                 <select id="platform-key" aria-labelledby="p-label">${shortcutOptions([OFF].concat(BINDINGS))}</select>
@@ -341,7 +344,7 @@
                              convention. Silence lets the reader copy the glyph and be
                              right, with the other direction working anyway. -->
                         <div class="stat-row">
-                            <span id="unignore-key-label" style="flex: 1;" data-i18n="solo_unignore">Un-ignore:</span>
+                            <span id="unignore-key-label">${caption('solo_unignore')}</span>
                             <div class="select-shell">
                                 <span class="select-display" id="unignore-key-display"></span>
                                 <!-- The circle first (it is this binding's default), and 'off' last
@@ -350,8 +353,9 @@
                                 <select id="unignore-key" aria-labelledby="unignore-key-label">${shortcutOptions([Settings.DEFAULTS.UNIGNORE].concat(BINDINGS.filter(b => b !== Settings.DEFAULTS.UNIGNORE), OFF), UNIGNORE_LABELS)}</select>
                             </div>
                         </div>
+                        </div>
                     </div>
-                </details>
+                </div>
             `;
 
             if (window.ILAP && window.ILAP.i18n) window.ILAP.i18n.applyDom(this.container);
@@ -368,13 +372,12 @@
                 uSel: this.root.getElementById('unignore-key'),
                 pLabel: this.root.getElementById('p-label'),
                 mask: this.root.getElementById('mask-toggle'),
+                trail: this.root.getElementById('trail-toggle'),
+                dlc: this.root.getElementById('dlc-follow'),
                 surface: this.root.getElementById('surface-toggle'), // absent in the Steam client
-                dqSection: this.root.getElementById('dq-section'),
-                miSection: this.root.getElementById('mi-section')
             };
 
             this._applyValues(data);
-            this._bindSubcategories(data);
 
             enhanceSelect(els.dSel.closest('.select-shell'), els.dSel, 'def', this.root);
             enhanceSelect(els.pSel.closest('.select-shell'), els.pSel, 'plat', this.root);
@@ -391,16 +394,24 @@
             const userDriven = (e) => e.isTrusted || isSelfPick(e) || !isPageReachable(this.root);
             els.qMaster.addEventListener('change', (e) => {
                 if (!e.isTrusted) return;
-                chrome.storage.local.set({ [K.Q_MASTER]: els.qMaster.checked });
+                chrome.storage.local.set({ [K.Q_MASTER]: els.qMaster.checked }, () => void chrome.runtime.lastError);
                 this._updateVisuals();
             });
             els.qNext.addEventListener('change', (e) => {
                 if (!e.isTrusted) return;
-                chrome.storage.local.set({ [K.Q_NEXT]: els.qNext.checked });
+                chrome.storage.local.set({ [K.Q_NEXT]: els.qNext.checked }, () => void chrome.runtime.lastError);
             });
             els.mask.addEventListener('change', (e) => {
                 if (!e.isTrusted) return;
-                chrome.storage.local.set({ [K.MASK]: els.mask.checked });
+                chrome.storage.local.set({ [K.MASK]: els.mask.checked }, () => void chrome.runtime.lastError);
+            });
+            els.trail.addEventListener('change', (e) => {
+                if (!e.isTrusted) return;
+                chrome.storage.local.set({ [K.GESTURE_TRAIL]: els.trail.checked }, () => void chrome.runtime.lastError);
+            });
+            els.dlc.addEventListener('change', (e) => {
+                if (!e.isTrusted) return;
+                chrome.storage.local.set({ [K.DLC_FOLLOW]: els.dlc.checked }, () => void chrome.runtime.lastError);
             });
 
             if (els.surface) {
@@ -409,103 +420,55 @@
                     if (!e.isTrusted) return;
                     chrome.storage.local.set({
                         [Surface.KEY]: els.surface.checked ? 'popup' : 'widget'
-                    });
+                    }, () => void chrome.runtime.lastError);
                 });
             }
 
             els.qMode.addEventListener('change', (e) => {
                 if (!e.isTrusted) return;
                 const val = els.qMode.checked ? Settings.Q_MODES.ALL : Settings.Q_MODES.BAD;
-                chrome.storage.local.set({ [K.Q_MODE]: val });
+                chrome.storage.local.set({ [K.Q_MODE]: val }, () => void chrome.runtime.lastError);
             });
 
             els.dSel.addEventListener('change', (e) => {
                 if (!userDriven(e)) return;
-                chrome.storage.local.set({ [K.SHORTCUT]: e.target.value });
+                chrome.storage.local.set({ [K.SHORTCUT]: e.target.value }, () => void chrome.runtime.lastError);
                 this._updateVisuals();
             });
             els.pSel.addEventListener('change', (e) => {
                 if (!userDriven(e)) return;
-                chrome.storage.local.set({ [K.PLATFORM]: e.target.value });
+                chrome.storage.local.set({ [K.PLATFORM]: e.target.value }, () => void chrome.runtime.lastError);
                 this._updateVisuals();
             });
             els.uSel.addEventListener('change', (e) => {
                 if (!userDriven(e)) return;
-                chrome.storage.local.set({ [K.UNIGNORE]: e.target.value });
+                chrome.storage.local.set({ [K.UNIGNORE]: e.target.value }, () => void chrome.runtime.lastError);
                 this._updateVisuals();
             });
         }
 
-        /**
-         * The two feature areas are mutually-exclusive collapsible subcategories:
-         * opening one collapses the other (same rule as the SETTINGS/QUEUE
-         * applets). Each remembers its own open/closed state so reopening the
-         * panel restores exactly what the user last had expanded (e.g. Manual
-         * Ignore open, Discovery Queue closed). The open state is restored BEFORE
-         * the toggle listeners are attached, so the initial programmatic set never
-         * writes back.
-         */
-        _bindSubcategories(data) {
-            const els = this.els;
-            const dqOpen = !!data[K.DQ_OPEN];
-            els.dqSection.open = dqOpen;
-            els.miSection.open = !!data[K.MI_OPEN] && !dqOpen; // enforce exclusivity on restore
-
-            // Persist each section's open state. Mutual exclusion is handled in the
-            // click interceptor below — NOT here — because the native `toggle` event
-            // is dispatched asynchronously: collapsing the sibling from it leaves
-            // both sections open for one paint (the panel jumps to full height, then
-            // the sibling snaps shut — the flicker the user reported).
-            els.dqSection.addEventListener('toggle', () =>
-                chrome.storage.local.set({ [K.DQ_OPEN]: els.dqSection.open }));
-            els.miSection.addEventListener('toggle', () =>
-                chrome.storage.local.set({ [K.MI_OPEN]: els.miSection.open }));
-
-            // Drive open/close ourselves so opening one and collapsing the other
-            // happen in the SAME synchronous frame (no flash) and their height
-            // transitions run together. The DQ master switch lives inside its
-            // summary, so it's the skip-selector here.
-            wireExclusiveDetails(els.dqSection, els.miSection, '.switch');
-            wireExclusiveDetails(els.miSection, els.dqSection, '.switch');
-
-            // The DQ master switch lives inside the subcategory <summary>; keep a
-            // click on it from also toggling the subcategory open/closed.
-            const dqSwitch = els.qMaster.closest('.switch');
-            if (dqSwitch) dqSwitch.addEventListener('click', (e) => e.stopPropagation());
-        }
-
-        // A pick folds the tab and is stored once the fold is over: the stored
-        // language re-renders the whole panel, which would jump mid-motion.
-        // Picked from the keyboard, the focus goes back to the language tab.
+        // A pick is stored at once and the panel turns to that language with
+        // the grid still open (relabel). Escape goes back with the rest of
+        // the settings screen (SettingsView, ui/popup_tabs.js).
         _bindLanguage() {
             const pane = this.langPane;
             if (!pane) return;
-            const tab = () => this.root.getElementById('tab-lang');
             // Real clicks only: in the widget this panel lives in an open shadow root.
             pane.addEventListener('click', (e) => {
                 if (!e.isTrusted) return;
                 const opt = e.target.closest('.lang-opt');
-                if (!opt) return;
-                if (e.detail === 0 && tab()) tab().focus();
-                const fold = this.foldLang();
-                if (opt.classList.contains('selected')) return;
+                if (!opt || opt.classList.contains('selected')) return;
                 pane.querySelectorAll('.lang-opt').forEach(o => {
                     o.classList.toggle('selected', o === opt);
                     o.setAttribute('aria-checked', String(o === opt));
+                    o.tabIndex = o === opt ? 0 : -1;
                 });
-                fold.then(() => chrome.storage.local.set({ [K.LANG]: opt.dataset.lang }));
+                chrome.storage.local.set({ [K.LANG]: opt.dataset.lang }, () => void chrome.runtime.lastError);
             });
             // One tab stop, on the current language. The arrows move the focus
             // through the two columns, and Enter or Space picks: a pick re-renders
             // the whole panel in that language, so the choice does not follow focus.
-            // Escape folds the tab and gives the focus back to it.
             pane.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') {
-                    e.stopPropagation();
-                    this.foldLang();
-                    if (tab()) tab().focus();
-                    return;
-                }
                 const opts = Array.from(pane.querySelectorAll('.lang-opt'));
                 const i = opts.indexOf(e.target);
                 if (i < 0) return;
@@ -529,6 +492,8 @@
             els.qNext.checked = !!data[K.Q_NEXT];
             els.qMode.checked = (data[K.Q_MODE] === Settings.Q_MODES.ALL);
             els.mask.checked = Settings.isOn(data[K.MASK]);
+            els.trail.checked = Settings.isOn(data[K.GESTURE_TRAIL]);
+            els.dlc.checked = Settings.isOn(data[K.DLC_FOLLOW]);
             els.dSel.value = Settings.normalizeShortcut(data[K.SHORTCUT]) || Settings.DEFAULTS.SHORTCUT;
             els.pSel.value = Settings.normalizeShortcut(data[K.PLATFORM]) || Settings.DEFAULTS.PLATFORM;
             // A value the page would not accept shows the default, as the page uses it.

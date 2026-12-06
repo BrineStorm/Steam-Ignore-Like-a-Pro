@@ -12,11 +12,12 @@
     }
 
     // Ordered list drives the curator-page dropdown; the value→key map is derived
-    // from it so the two can never drift apart.
+    // from it so the two can never drift apart. `menuKey`: the dropdown row's
+    // sentence ("Add Not Recommended games to ignore queue").
     const FILTERS = [
-        { value: 'not_recommended', key: 'filter_not_recommended' },
-        { value: 'informational', key: 'filter_informational' },
-        { value: 'all_but_recommended', key: 'filter_all_but_recommended' }
+        { value: 'not_recommended', key: 'filter_not_recommended', menuKey: 'filter_menu_not_recommended' },
+        { value: 'informational', key: 'filter_informational', menuKey: 'filter_menu_informational' },
+        { value: 'all_but_recommended', key: 'filter_all_but_recommended', menuKey: 'filter_menu_all_but_recommended' }
     ];
 
     // Per-category accent — Steam's own review-type label colours. Null-prototype
@@ -79,13 +80,6 @@
         return types;
     }
 
-    // The filter that stands for `types`: both → 'all_but_recommended', one → it,
-    // none → null.
-    function coverFilter(types) {
-        if (types.has(NR) && types.has(INF)) return BOTH;
-        return types.has(NR) ? NR : types.has(INF) ? INF : null;
-    }
-
     // The job a pick of `filter` adds: `filter` itself with nothing queued, the
     // one type still missing when the other is queued (so with Not Recommended
     // queued, "All except Recommended" adds what "Informational only" adds), or
@@ -98,7 +92,7 @@
 
     window.ILAP_Filters = {
         FILTERS, labelKey, colorStyle, fillStyle, curatorIdFromPath,
-        curatorJobs, coveredTypes, coverFilter, filterToAdd
+        curatorJobs, coveredTypes, filterToAdd
     };
 
 })();

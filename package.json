@@ -7,6 +7,7 @@
   "scripts": {
     "build": "node build.js",
     "build:test": "node build.js --test",
+    "lint": "eslint .",
     "test": "npm run build && npm run build:test && npx playwright test --project=chromium",
     "test:ff": "npm run build:test && npx playwright test --project=firefox",
     "test:ui-offline": "npm run build:test && npx playwright test --project=ui-offline",
@@ -24,6 +25,9 @@
     "test_widget": "npm run build:test && npx playwright test --project=chromium tests/widget"
   },
   "devDependencies": {
-    "@playwright/test": "^1.57.0"
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "^1.65.1",
+    "eslint": "10.15.0",
+    "globals": "17.14.0"
   }
 }

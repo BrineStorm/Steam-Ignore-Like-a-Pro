@@ -5,6 +5,7 @@ const {
     routeUserdata,
     rightClickSwipe,
     rightClickZigzag,
+    spyTrails,
     pickFirstRow,
     pickRows,
     searchRow,
@@ -150,6 +151,18 @@ test.describe('Manual Ignore — solo un-ignore gesture', () => {
             { timeout: DRAIN_TIMEOUT }).toBe(1);
         expect(calls.find(c => c.remove).appid).toBe(appid);
         await expect(badgeFor(page, appid)).toHaveCount(0, { timeout: DRAIN_TIMEOUT });
+    });
+
+    test('a rollback that takes draws a green ">" on a row too low for its arc', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_gesture_trail: true });
+        const trails = await spyTrails(page);
+        const calls = await gotoWithStubs(page, context, searchUrl());
+        const { link, appid } = await ignoreFirstRow(page, calls);
+        await unignoreRow(page, calls, link, appid);
+        const kinds = (await trails()).map(t => t.kind);
+        expect(kinds).toEqual(['ignore', 'unignore']);
+        expect((await trails())[1].form).toBe('chevron');
+        await expect.poll(async () => (await trails())[1].goneAt !== null, { timeout: 3000 }).toBe(true);
     });
 
     test('a refused rollback keeps the badge, drops the mark and tells the user', async ({ page, context }) => {

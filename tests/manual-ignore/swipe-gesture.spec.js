@@ -1,10 +1,13 @@
 const { test, expect } = require('../_fixtures.js');
+const path = require('path');
 const {
     SEL,
     DRAIN_TIMEOUT,
     installContextMenuSpy,
     readContextMenuSpy,
     rightClickSwipe,
+    rightClickZigzag,
+    spyTrails,
     pickFirstRow,
     searchRow,
     gotoWithStubs,
@@ -66,6 +69,49 @@ test.describe('Manual Ignore — swipe gesture', () => {
         await expect(badge).toBeVisible({ timeout: DRAIN_TIMEOUT });
         const bg = await badge.evaluate(el => el.style.backgroundColor);
         expect(bg.replace(/\s/g, '')).toBe('rgb(64,114,203)');
+    });
+
+    test('the badge names the ignore once, in words, on hover', async ({ page, context }) => {
+        const calls = await gotoSearch(page, context);
+
+        const { link, appid } = await pickFirstRow(page);
+        await rightClickSwipe(page, link, 60);
+        await expect.poll(() => calls.length, { timeout: DRAIN_TIMEOUT }).toBe(1);
+
+        const row = searchRow(page, appid);
+        const badge = row.locator(SEL.overlay);
+        await expect(badge).toBeVisible({ timeout: DRAIN_TIMEOUT });
+        // One tooltip, the floating one, in words. The badge has none of its own.
+        await expect(badge).not.toHaveAttribute('data-ilap-tip');
+        await expect(badge.locator('.ilap-tooltip')).toHaveCount(0);
+        // The row cut off at the badge's top, as the box around a bundle's small
+        // capsules cuts what rises over them, leaves the tooltip whole.
+        await badge.evaluate((el) => {
+            const row = el.closest('a');
+            const cut = el.getBoundingClientRect().top - row.getBoundingClientRect().top;
+            row.style.clipPath = `inset(${cut}px 0 0 0)`;
+        });
+        // The tooltip goes at a scroll, so the page first comes to rest with the
+        // badge in view. Then the pointer comes onto it from off the row: the
+        // swipe may have left it where the badge came up.
+        await page.mouse.move(0, 0);
+        await badge.scrollIntoViewIfNeeded();
+        await expect.poll(async () => {
+            const y = await page.evaluate(() => window.scrollY);
+            await page.waitForTimeout(200);
+            return y === await page.evaluate(() => window.scrollY);
+        }).toBe(true);
+        const at = await badge.boundingBox();
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+        const tip = page.locator('.ilap-tooltip-floating.show');
+        await expect(tip).toHaveCount(1);
+        await expect(tip).toHaveText('Ignore applied');
+        await expect(tip).toBeVisible();
+        // Out on <body>, above the badge, ending at its right edge.
+        expect(await tip.evaluate(el => el.parentElement === document.body)).toBe(true);
+        const [t, b] = await Promise.all([tip.boundingBox(), badge.boundingBox()]);
+        expect(t.y + t.height).toBeLessThanOrEqual(b.y);
+        expect(Math.abs(t.x + t.width - (b.x + b.width))).toBeLessThan(1);
     });
 
     test('Short swipe (< threshold) does NOT trigger ignore', async ({ page, context }) => {
@@ -151,6 +197,8 @@ test.describe('Manual Ignore — swipe gesture', () => {
         // where the recognised gesture's latch swallows it; Playwright's Firefox
         // fires it at mouse-DOWN, the way Linux and macOS do, where the detector
         // cancels a menu that arrives on a capsule with the button still held.
+        // On Linux Chromium fires it at mouse-down too (the WSL run), so there the
+        // at-press branch is the one this test proves.
         await gotoSearch(page, context);
 
         const { link } = await pickFirstRow(page);
@@ -160,6 +208,7 @@ test.describe('Manual Ignore — swipe gesture', () => {
         const spy = await readContextMenuSpy(page);
         expect(spy.fired).toBeGreaterThan(0);
         expect(spy.prevented).toBe(spy.fired);
+        if (process.platform === 'linux') expect(spy.atPress).toBe(spy.fired);
     });
 
     test('Dedup: second swipe on the same capsule does not fire another API call', async ({ page, context }) => {
@@ -173,6 +222,172 @@ test.describe('Manual Ignore — swipe gesture', () => {
 
         expect(calls).toHaveLength(1);
         expect(calls[0].appid).toBe(appid);
+    });
+});
+
+test.describe('Manual Ignore — the gesture trail', () => {
+    // The trail is on unless its switch is off.
+    test.beforeEach(async ({ context }) => {
+        await setExtensionStorage(context, { ilap_gesture_trail: true });
+    });
+
+    test('no trail with the switch off', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_gesture_trail: false });
+        const trails = await spyTrails(page);
+        const calls = await gotoSearch(page, context);
+        const { link } = await pickFirstRow(page);
+        await rightClickSwipe(page, link, 80);
+        await expect.poll(async () => (await miJob(context)) !== null || calls.length > 0).toBe(true);
+        await page.waitForTimeout(500);
+        expect(await trails()).toEqual([]);
+    });
+
+    test('a swipe right leaves a red trail from press to release, which goes within a second', async ({ page, context }) => {
+        const trails = await spyTrails(page);
+        await gotoSearch(page, context);
+        const { link } = await pickFirstRow(page);
+        await rightClickSwipe(page, link, 80);
+
+        await expect.poll(async () => (await trails()).length).toBe(1);
+        const [t] = await trails();
+        expect(t.kind).toBe('ignore');
+        // From the press to the release, on the page.
+        expect(Math.round(t.to[0] - t.from[0])).toBe(80);
+        expect(Math.abs(t.to[1] - t.from[1])).toBeLessThan(1);
+        await expect.poll(async () => (await trails())[0].goneAt !== null, { timeout: 3000 }).toBe(true);
+        const [done] = await trails();
+        expect(done.goneAt - done.at).toBeLessThan(1500);
+        await expect(page.locator('.ilap-gesture-trail')).toHaveCount(0);
+    });
+
+    test('a swipe that leaves the capsule is cut at its edge, at the angle it was made', async ({ page, context }) => {
+        const trails = await spyTrails(page);
+        await gotoSearch(page, context);
+        const { link } = await pickFirstRow(page);
+        const box = await link.boundingBox();
+        const y0 = await page.evaluate(() => window.scrollY);
+        await rightClickSwipe(page, link, 120, 400);
+
+        await expect.poll(async () => (await trails()).length).toBe(1);
+        const [t] = await trails();
+        expect(t.to[1]).toBeCloseTo(box.y + y0 + box.height, 0);
+        expect((t.to[1] - t.from[1]) / (t.to[0] - t.from[0])).toBeCloseTo(400 / 120, 1);
+    });
+
+    test('a gesture let go after Steam dropped its hover preview draws on the capsule under it', async ({ page }) => {
+        // Steam removes the preview, links and all, once the pointer leaves it.
+        // The trail module alone, on a page of two capsules and a preview of the first.
+        await page.setContent(`<body style="margin:0">
+            <a href="https://store.steampowered.com/app/111/X/" style="position:absolute;left:40px;top:40px;width:420px;height:220px"></a>
+            <a href="https://store.steampowered.com/app/222/Y/" style="position:absolute;left:520px;top:40px;width:420px;height:220px"></a></body>`);
+        await page.addStyleTag({ path: path.join(__dirname, '..', '..', 'styles', 'styles.css') });
+        await page.addScriptTag({ path: path.join(__dirname, '..', '..', 'src', 'manual-ignore', 'shot.js') });
+        const drawn = await page.evaluate(() => {
+            const T = new window.ILAP.ManualIgnore.GestureTrail({ enabled: () => true, reduceMotion: () => false });
+            const gone = () => {
+                const a = document.body.appendChild(document.createElement('div')).appendChild(document.createElement('a'));
+                a.href = 'https://store.steampowered.com/app/111/X/?snr=hover';
+                a.parentElement.remove();
+                return a;
+            };
+            // Left first, then far off to the right and down.
+            let a = gone();
+            T.draw([[200, 120], [150, 100], [120, 150], [700, 500], [900, 520]], 'unignore', T.at(a, a, [200, 120]));
+            a = gone();
+            T.draw([[200, 120], [600, 200], [1200, 600]], 'ignore', T.at(a, a, [200, 120]));
+            return [...document.querySelectorAll('.ilap-gesture-trail')].map(n => ({
+                form: n.dataset.form, from: n.dataset.from.split(',').map(Number), to: n.dataset.to.split(',').map(Number),
+            }));
+        });
+        // The un-ignore: the half ellipse from twelve o'clock down to six on the
+        // first capsule, its flat side midway between where the hand began
+        // and where it left the capsule, bulging left the way the path bulged.
+        const [arc, bar] = drawn;
+        expect(arc.form).toBe('arc');
+        expect(arc.from[0]).toBe(arc.to[0]);
+        expect(arc.from[0]).toBeCloseTo(160, 0);
+        expect(arc.from[1] + arc.to[1]).toBeCloseTo(250, 0);
+        expect(arc.from[1]).toBeLessThan(arc.to[1]);
+        // The ignore stops at that capsule's edge.
+        expect(bar.to[0]).toBeLessThanOrEqual(460);
+    });
+
+    test('an arc from six o\'clock over nine to twelve draws the left half, one over three the right', async ({ page }) => {
+        await page.setContent(`<body style="margin:0">
+            <a id="c" href="https://store.steampowered.com/app/111/X/" style="position:absolute;left:40px;top:40px;width:420px;height:220px"></a></body>`);
+        await page.addStyleTag({ path: path.join(__dirname, '..', '..', 'styles', 'styles.css') });
+        await page.addScriptTag({ path: path.join(__dirname, '..', '..', 'src', 'manual-ignore', 'shot.js') });
+        const drawn = await page.evaluate(() => {
+            const T = new window.ILAP.ManualIgnore.GestureTrail({ enabled: () => true, reduceMotion: () => false });
+            const c = document.getElementById('c');
+            // Pressed at (250, 220), round over to 9 or 3 o'clock, let go past twelve.
+            const arc = (dir) => Array.from({ length: 41 }, (_, i) => {
+                const phi = Math.PI * (1 + 1.15 * i / 40);
+                return [250 + dir * 50 * Math.sin(phi), 170 - 50 * Math.cos(phi)];
+            });
+            T.draw(arc(1), 'unignore', T.at(c, c, [250, 220]));
+            T.draw(arc(-1), 'unignore', T.at(c, c, [250, 220]));
+            return [...document.querySelectorAll('.ilap-gesture-trail svg')].map(svg => {
+                const r = svg.getBoundingClientRect(), n = svg.closest('.ilap-gesture-trail');
+                return { from: n.dataset.from.split(',').map(Number), to: n.dataset.to.split(',').map(Number), left: r.left, right: r.right };
+            });
+        });
+        const [cw, ccw] = drawn;
+        // Both start at six o'clock, the way the hand went, their flat side by the press.
+        for (const t of drawn) {
+            expect(t.from[1]).toBeGreaterThan(t.to[1]);
+            expect(Math.abs(t.from[0] - 250)).toBeLessThan(20);
+        }
+        expect((cw.left + cw.right) / 2).toBeLessThan(cw.from[0] - 20);
+        expect((ccw.left + ccw.right) / 2).toBeGreaterThan(ccw.from[0] + 20);
+    });
+
+    test('a gesture begun on the title strip of a hover preview draws over the whole preview', async ({ page }) => {
+        // Steam's preview splits its game between the video and thin links under it.
+        await page.setContent(`<body style="margin:0"><div popover="manual" style="margin:0;padding:0;border:0;inset:0;width:100vw;height:100vh;background:none">
+            <a id="v" href="https://store.steampowered.com/app/111/X/" style="position:absolute;left:40px;top:40px;width:420px;height:220px"></a>
+            <a id="t" href="https://store.steampowered.com/app/111/X/?snr=t" style="position:absolute;left:40px;top:270px;width:420px;height:20px"></a></div></body>`);
+        await page.addStyleTag({ path: path.join(__dirname, '..', '..', 'styles', 'styles.css') });
+        await page.addScriptTag({ path: path.join(__dirname, '..', '..', 'src', 'manual-ignore', 'shot.js') });
+        const drawn = await page.evaluate(() => {
+            document.querySelector('[popover]').showPopover();
+            const T = new window.ILAP.ManualIgnore.GestureTrail({ enabled: () => true, reduceMotion: () => false });
+            const t = document.getElementById('t');
+            T.draw([[100, 280], [180, 282], [110, 284]], 'unignore', T.at(t, t, [100, 280]));
+            T.draw([[100, 280], [300, 285], [900, 290]], 'ignore', T.at(t, t, [100, 280]));
+            return [...document.querySelectorAll('.ilap-gesture-trail')].map(n => ({
+                form: n.dataset.form, from: n.dataset.from.split(',').map(Number), to: n.dataset.to.split(',').map(Number),
+            }));
+        });
+        const [arc, bar] = drawn;
+        // The arc has the room of the video and the strip, 40 to 290, in place of a flat ">" on the strip.
+        expect(arc.form).toBe('arc');
+        expect(arc.to[1]).toBeLessThanOrEqual(290);
+        expect(arc.to[1] - arc.from[1]).toBeCloseTo(72, 0);
+        // The bar starts where the hand did and stops at the preview's edge.
+        expect(bar.from).toEqual([100, 280]);
+        expect(bar.to[0]).toBeGreaterThan(440);
+        expect(bar.to[0]).toBeLessThanOrEqual(460);
+    });
+
+    test('a swipe left leaves a blue one', async ({ page, context }) => {
+        const trails = await spyTrails(page);
+        await gotoSearch(page, context);
+        const { link } = await pickFirstRow(page);
+        await rightClickSwipe(page, link, -80);
+        await expect.poll(async () => (await trails()).map(t => t.kind)).toEqual(['played']);
+    });
+
+    test('no trail for an un-ignore that does not take, a swipe too short, or with reduced motion', async ({ page, context }) => {
+        const trails = await spyTrails(page);
+        await gotoSearch(page, context);
+        const { link } = await pickFirstRow(page);
+        await rightClickZigzag(page, link);
+        await rightClickSwipe(page, link, 20);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await rightClickSwipe(page, link, 80);
+        await page.waitForTimeout(500);
+        expect(await trails()).toEqual([]);
     });
 });
 

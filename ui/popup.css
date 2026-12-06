@@ -27,7 +27,7 @@
     /* A job at work, in lime (Steam's #a4d007 reads as pale green). */
     --ok: #48ff00;
     /* A queue that waits on something: skips, a halted route. */
-    --warn: #ffd21a;
+    --warn: #e6d34a;
     /* Steam's font where the page has it (the widget on a store page), the
        system's in the toolbar popup. */
     --font: "Motiva Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
@@ -83,9 +83,9 @@ body {
 
 /* Boot guard: the panel is built unchecked/collapsed and only then gets the
    stored state, so every restored control would animate itself into place on
-   open. `*` matches ELEMENTS only — the switch knob (.slider:before) and the
-   accordion chevron (summary::after) are pseudo-elements and need their own
-   selector, or they slide/rotate on every open while their host stays still. */
+   open. `*` matches ELEMENTS only — the switch knob (.slider:before) is a
+   pseudo-element and needs its own selector, or it slides on every open while
+   its host stays still. */
 .no-transition *,
 .no-transition *::before,
 .no-transition *::after { transition: none !important; }
@@ -118,6 +118,50 @@ h3 {
 }
 .header-title-wrapper { display: flex; align-items: center; gap: 10px; }
 .header-title-wrapper img { width: 30px; height: 30px; border-radius: 6px; }
+/* The snow button after the title (ui/snow.js): a blue snowflake on the
+   baseline, paler with a glow while the snow is on. Hover turns it and grows it. */
+#snow-btn {
+    display: inline-block; vertical-align: -2px; margin: -4px -4px -4px 2px; padding: 4px;
+    background: none; border: none; border-radius: 4px; color: #4fb4ff; cursor: pointer; line-height: 0;
+    transition: color .2s ease, filter .2s ease;
+}
+#snow-btn svg { display: block; transition: transform .4s ease; }
+#snow-btn:hover { color: #8fd2ff; }
+#snow-btn:hover svg { transform: rotate(60deg) scale(1.35); }
+#snow-btn[aria-pressed="true"] { color: #8fd2ff; filter: drop-shadow(0 0 3px rgba(80, 180, 255, .9)); }
+#snow-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+@media (prefers-reduced-motion: reduce) { #snow-btn, #snow-btn svg { transition: none; } }
+/* Snow on (ui/snow.js): two layers of flakes over the fill of the panel and
+   its drawers, under their content, falling at two speeds. Still under
+   reduced motion. The #ilap-shell in :is() outweighs the popup window's own
+   drawer fill. The flakes are the snow button's (popup_markup.js FLAKE).
+   styles.css has the same two tiles for the Classic Discovery Queue's window. */
+:root, :host {
+    --ilap-snow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='230' height='230'%3E%3Cdefs%3E%3Cpath id='f' d='M16.11 10.317a.554.554 0 0 1-.204.757l-1.83 1.053.943.545a.554.554 0 1 1-.554.96l-.953-.55-.003 2.13a.554.554 0 0 1-.554.553.554.554 0 0 1-.554-.555l.004-2.768-3.35-1.934v3.873l2.39 1.38a.554.554 0 0 1-.554.96l-1.837-1.06v1.094a.554.554 0 0 1-1.108 0V15.66l-1.837 1.06a.554.554 0 0 1-.554-.96l2.39-1.38v-3.873l-3.35 1.934.004 2.768a.554.554 0 0 1-.553.555h-.001a.554.554 0 0 1-.554-.553l-.003-2.13-.953.55a.554.554 0 1 1-.554-.96l.943-.545-1.83-1.054a.554.554 0 1 1 .553-.96l2.386 1.374 3.358-1.94L4.033 7.61 1.647 8.983a.554.554 0 1 1-.553-.961l1.83-1.053-.943-.545a.554.554 0 1 1 .554-.96l.953.55.003-2.13a.554.554 0 0 1 .554-.554.554.554 0 0 1 .554.555l-.004 2.768 3.35 1.935V4.715l-2.39-1.38a.554.554 0 0 1 .554-.96l1.837 1.06V2.341a.554.554 0 1 1 1.108 0v1.094l1.837-1.06a.554.554 0 0 1 .554.96l-2.39 1.38v3.873l3.35-1.935-.004-2.768a.554.554 0 0 1 .553-.554h.001a.554.554 0 0 1 .554.553l.003 2.13.953-.55a.554.554 0 1 1 .554.96l-.943.545 1.83 1.053a.554.554 0 1 1-.553.96L12.966 7.61 9.61 9.548l3.357 1.939 2.387-1.374a.554.554 0 0 1 .757.204z'/%3E%3C/defs%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.40)' transform='translate(59.2 200.0) rotate(38) scale(0.830) translate(-8.5 -9.5)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.45)' transform='translate(118.4 116.0) rotate(42) scale(0.678) translate(-8.5 -9.5)'/%3E%3Ccircle cx='63.0' cy='133.2' r='1.3' fill='rgba(230,242,255,0.38)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.32)' transform='translate(176.6 193.9) rotate(24) scale(0.475) translate(-8.5 -9.5)'/%3E%3Ccircle cx='42.6' cy='26.8' r='1.7' fill='rgba(230,242,255,0.52)'/%3E%3Ccircle cx='40.6' cy='106.0' r='2.3' fill='rgba(230,242,255,0.43)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.49)' transform='translate(195.4 196.6) rotate(17) scale(0.910) translate(-8.5 -9.5)'/%3E%3Ccircle cx='12.7' cy='62.4' r='1.7' fill='rgba(230,242,255,0.32)'/%3E%3C/svg%3E"),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cdefs%3E%3Cpath id='f' d='M16.11 10.317a.554.554 0 0 1-.204.757l-1.83 1.053.943.545a.554.554 0 1 1-.554.96l-.953-.55-.003 2.13a.554.554 0 0 1-.554.553.554.554 0 0 1-.554-.555l.004-2.768-3.35-1.934v3.873l2.39 1.38a.554.554 0 0 1-.554.96l-1.837-1.06v1.094a.554.554 0 0 1-1.108 0V15.66l-1.837 1.06a.554.554 0 0 1-.554-.96l2.39-1.38v-3.873l-3.35 1.934.004 2.768a.554.554 0 0 1-.553.555h-.001a.554.554 0 0 1-.554-.553l-.003-2.13-.953.55a.554.554 0 1 1-.554-.96l.943-.545-1.83-1.054a.554.554 0 1 1 .553-.96l2.386 1.374 3.358-1.94L4.033 7.61 1.647 8.983a.554.554 0 1 1-.553-.961l1.83-1.053-.943-.545a.554.554 0 1 1 .554-.96l.953.55.003-2.13a.554.554 0 0 1 .554-.554.554.554 0 0 1 .554.555l-.004 2.768 3.35 1.935V4.715l-2.39-1.38a.554.554 0 0 1 .554-.96l1.837 1.06V2.341a.554.554 0 1 1 1.108 0v1.094l1.837-1.06a.554.554 0 0 1 .554.96l-2.39 1.38v3.873l3.35-1.935-.004-2.768a.554.554 0 0 1 .553-.554h.001a.554.554 0 0 1 .554.553l.003 2.13.953-.55a.554.554 0 1 1 .554.96l-.943.545 1.83 1.053a.554.554 0 1 1-.553.96L12.966 7.61 9.61 9.548l3.357 1.939 2.387-1.374a.554.554 0 0 1 .757.204z'/%3E%3C/defs%3E%3Ccircle cx='7.0' cy='132.2' r='1.5' fill='rgba(230,242,255,0.25)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.34)' transform='translate(79.4 51.8) rotate(41) scale(0.499) translate(-8.5 -9.5)'/%3E%3Ccircle cx='93.5' cy='118.1' r='1.4' fill='rgba(230,242,255,0.24)'/%3E%3Ccircle cx='101.9' cy='14.3' r='1.7' fill='rgba(230,242,255,0.32)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.29)' transform='translate(116.8 23.7) rotate(39) scale(0.539) translate(-8.5 -9.5)'/%3E%3Ccircle cx='85.5' cy='131.0' r='1.0' fill='rgba(230,242,255,0.36)'/%3E%3Ccircle cx='120.9' cy='52.2' r='1.1' fill='rgba(230,242,255,0.23)'/%3E%3Cuse href='%23f' fill='rgba(225,238,255,0.30)' transform='translate(47.1 134.5) rotate(4) scale(0.591) translate(-8.5 -9.5)'/%3E%3Ccircle cx='44.2' cy='83.2' r='0.8' fill='rgba(230,242,255,0.29)'/%3E%3Ccircle cx='130.6' cy='14.5' r='1.4' fill='rgba(230,242,255,0.27)'/%3E%3Ccircle cx='132.7' cy='77.0' r='0.9' fill='rgba(230,242,255,0.23)'/%3E%3Ccircle cx='56.6' cy='64.7' r='1.3' fill='rgba(230,242,255,0.26)'/%3E%3C/svg%3E");
+}
+#ilap-shell[data-snow] :is(#popup-root, #ilap-shell .drawer-inner) {
+    background-image: var(--ilap-snow);
+    animation: ilap-snowfall 24s linear infinite;
+}
+@keyframes ilap-snowfall {
+    from { background-position: 0 0, 40px 0; }
+    to { background-position: 0 690px, 40px 300px; }
+}
+#ilap-shell[data-snow] #popup-root.update-glow { animation: ilap-update-glow 5s ease-out forwards, ilap-snowfall 24s linear infinite; }
+/* And a light snow cap on the widget's launcher (the host's data-ilap-snow,
+   ui/snow.js), lying over its top edge and down its rounded corners, with short
+   icicles hanging at the right. */
+:host([data-ilap-snow]) .ilap-launcher { position: relative; }
+:host([data-ilap-snow]) .ilap-launcher::after {
+    content: ''; position: absolute; left: -3px; right: -3px; top: -3px; height: 18px; pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 18'%3E%3Cdefs%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='1' x2='0' y2='15'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='1' stop-color='%23cfe2f6'/%3E%3C/linearGradient%3E%3ClinearGradient id='i' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23eef8ff'/%3E%3Cstop offset='1' stop-color='%239fd3ff' stop-opacity='.75'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg fill='url(%23i)'%3E%3Cpath d='M35.6 12.4l2.6.6-1.1 4.4c-.1.6-.5.6-.6 0z'/%3E%3Cpath d='M31.6 8.6l2-.4-.8 4.6c-.1.6-.4.6-.5 0z'/%3E%3Cpath d='M28.2 8.9l1.8.2-.7 2.6c-.1.5-.4.5-.5 0z'/%3E%3C/g%3E%3Cpath fill='url(%23g)' d='M1.2 12.6C1.2 6 4.6 1 11 1h18c6.4 0 9.8 5 9.8 11.6 0 1.6-.6 2-1.5 1.6-.9-.4-1.2-1.6-1.6-3.4-.4-1.6-.9-2.6-2-2.4-1.4.3-2.1 1.5-4 1.3-1.9-.2-2.5-1.5-4.4-1.3-2.1.2-2.6 2-5.1 1.9-2.4-.1-2.8-1.7-4.8-1.5-1.9.2-2.3 1.4-4.2 1.1-1.8-.3-2.7-1.4-4-.4-.9.7-1.1 2-1.3 3.6-.2 1.4-.8 2.4-1.8 2.3-.9-.1-1.4-.8-1.4-1.9z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35));
+}
+@media (prefers-reduced-motion: reduce) {
+    #ilap-shell[data-snow] :is(#popup-root, #ilap-shell .drawer-inner) { animation: none; }
+    #ilap-shell[data-snow] #popup-root.update-glow { animation: ilap-update-glow 5s ease-out forwards; }
+}
 /* The extension's icon is the queue's button (popup_queue.js). The job count
    sits in a square at the lower right corner, a little over the icon, and the
    square's outline traces the share of the queue's games done, green while a
@@ -139,20 +183,26 @@ h3 {
 }
 #queue-btn[aria-expanded="true"]::before { opacity: 1; }
 /* While a job runs a barber pole runs round the icon: stripes moving under a
-   mask that keeps only a 2px frame. */
+   mask that keeps only a 2px frame. The stripes are a layer one tile wider
+   that slides by a tile, so the motion stays on the compositor and costs no
+   repaint per frame. */
 .queue-barber {
     position: absolute; inset: 0; padding: 2px; border-radius: 10px; pointer-events: none;
-    background-image: linear-gradient(45deg,
-        #66c0f4 25%, transparent 25%, transparent 50%,
-        #66c0f4 50%, #66c0f4 75%, transparent 75%, transparent);
-    background-size: 6px 6px;
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
     opacity: 0; transition: opacity .3s ease;
 }
-#queue-btn.has-running .queue-barber { opacity: 1; animation: ilap-queue-barber .5s linear infinite; }
-@keyframes ilap-queue-barber { from { background-position: 0 0; } to { background-position: 6px 0; } }
+.queue-barber::before {
+    content: ''; position: absolute; top: 0; bottom: 0; left: -6px; right: 0;
+    background-image: linear-gradient(45deg,
+        #66c0f4 25%, transparent 25%, transparent 50%,
+        #66c0f4 50%, #66c0f4 75%, transparent 75%, transparent);
+    background-size: 6px 6px;
+}
+#queue-btn.has-running .queue-barber { opacity: 1; }
+#queue-btn.has-running .queue-barber::before { animation: ilap-queue-barber .5s linear infinite; }
+@keyframes ilap-queue-barber { from { transform: translateX(0); } to { transform: translateX(6px); } }
 .queue-badge {
     position: absolute; right: -4px; bottom: -4px; display: flex;
     transition: opacity .25s ease, transform .25s ease;
@@ -193,24 +243,22 @@ h3 {
 #queue-btn.all-paused .queue-badge::after { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) {
     #queue-btn img, #queue-btn::before, .queue-barber, .queue-ring-fill, .queue-badge, .queue-badge::after, #queue-btn .queue-jobs-chip, .queue-ring { transition: none; }
-    #queue-btn.has-running .queue-barber { animation: none; }
+    #queue-btn.has-running .queue-barber::before { animation: none; }
 }
 
 /* === PILL TOGGLE === */
 .switch { position: relative; display: inline-block; width: 42px; height: 24px; flex-shrink: 0; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #3a4656; transition: .25s; border-radius: 999px; }
-.slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: #fff; transition: .25s; border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #3a4656; transition: background-color .25s; border-radius: 999px; }
+.slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: #fff; transition: transform .25s; border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
 input:checked + .slider { background-color: var(--toggle); }
 input:checked + .slider:before { transform: translateX(18px); }
 /* The input itself is invisible, so its keyboard focus ring goes on the pill. */
 .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* === SEGMENTED MODE SWITCH === */
-/* Full row width, like every other control in the panel. The 600px action-popup
-   budget is paid in VERTICAL trim (tighter subcategory spacing) — narrowing
-   these two switches bought no height and only made them the odd ones out.
-   .wide-bg is a % of the track, so the knob follows. */
+/* Full row width by default. In SETTINGS both switches share a caption row
+   instead (.seg-row). .wide-bg is a % of the track, so the knob follows. */
 .wide-switch { position: relative; display: block; width: 100%; height: 34px; background: var(--inset); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; user-select: none; overflow: hidden; margin-top: 6px; }
 .wide-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
 .wide-switch:has(> input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -243,9 +291,8 @@ input:checked ~ .wide-track .wide-label:last-child { color: #fff; }
 /* Master toggle off — the LOOK. `.master-dim` is set by popup_main.js's
    applyMasterDim on every child the markup does not mark `data-master-exempt`,
    alongside the `inert` that actually takes the controls away; which blocks
-   survive is decided there, not here. The two left below are not elements that
-   code walks: the summary's chevron is a pseudo-element, and the header sits
-   OUTSIDE #ui-wrapper (the master switch lives in it), so the app icon takes the
+   survive is decided there, not here. The one left below is not an element that
+   code walks: the header sits OUTSIDE #ui-wrapper (the master switch lives in it), so the app icon takes the
    dim from the wrapper's state instead. */
 .master-dim,
 #popup-root:has(#ui-wrapper.disabled) #ilap-header-icon {
@@ -254,6 +301,8 @@ input:checked ~ .wide-track .wide-label:last-child { color: #fff; }
 /* Motiva Sans digits differ in width, so a running count nudged the Undo
    button with every digit. Tabular digits move it only when a digit is added. */
 #count-link { color: var(--accent); text-decoration: underline; cursor: pointer; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The total a size up and 5 px in from the edge, so it reads before the Undo button. */
+#total-row #count-link { font-size: 15px; margin-right: 5px; }
 
 .stat-row {
     display: flex;
@@ -330,7 +379,7 @@ input:checked ~ .wide-track .wide-label:last-child { color: #fff; }
 /* Every small tooltip of the panel is one box: hidden until its trigger
    shows it, the inset fill, a hairline in the accent, a drop shadow, small
    bold type. Each tip's own rule keeps its place, its width and its delay. */
-:is(.undo-tip, .count-tip, .dq-next-tip, .dq-master-tip, .tab-tip, .ai-shot-tip, .ai-opt-tip, .list-tip, .list-dot-tip, .queue-filter-tip, .queue-skip-tip) {
+:is(.undo-tip, .count-tip, .dq-next-tip, .dlc-follow-tip, .dq-master-tip, .tab-tip, .ai-shot-tip, .ai-opt-tip, .ai-check-tip, .ai-level-tip, .list-tip, .list-dot-tip, .list-auto-tip, .queue-filter-tip, .queue-skip-tip, .queue-lock-tip, .tags-have-tip, .tags-chip-tip) {
     visibility: hidden; opacity: 0;
     position: absolute; z-index: 1001; padding: 5px 8px;
     background: var(--inset); color: var(--text);
@@ -367,6 +416,7 @@ input:checked ~ .wide-track .wide-label:last-child { color: #fff; }
     white-space: nowrap;
 }
 .undo-btn-wrap:hover + .undo-tip { visibility: visible; opacity: 1; transition-delay: 2.5s; }
+.undo-btn-wrap:has(:focus-visible) + .undo-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
 /* While the droplist is open — the tooltip stays out of the way. */
 #popup-root:has(.undo-menu.open) .undo-tip { display: none; }
 
@@ -518,24 +568,12 @@ input:checked ~ .wide-track .wide-label:last-child { color: #fff; }
     transition: opacity 0.2s, display 0.2s allow-discrete; transition-delay: 0s;
 }
 
-.history-trigger:not(.no-more):hover .history-tooltip { display: block; opacity: 1; transition-delay: 0.4s; }
+.history-trigger:not(.no-more):hover .history-tooltip { display: block; opacity: 1; transition-delay: 0.65s; }
 @starting-style { .history-trigger:not(.no-more):hover .history-tooltip { opacity: 0; } }
 /* Keyboard focus in the box or the list (.kbd-open, popup_main.js). Visible at
    once, so a quick Tab from the box lands on the entries: only the opacity fades. */
 .history-trigger:not(.no-more).kbd-open .history-tooltip { display: block; opacity: 1; transition: opacity .2s, display 0s; }
 @starting-style { .history-trigger:not(.no-more).kbd-open .history-tooltip { opacity: 0; } }
-
-/* Settings open = a taller panel, so the tooltip gets more room — but a number,
-   not `none`. The panel's tallest state (SETTINGS + Manual Ignore, the taller of
-   the two mutually-exclusive subcategories) already runs to ~590px of the
-   browser's 600px popup window; an uncapped tooltip could only be free of the
-   window edge by luck. 260px clears the same worst-case content twice over and
-   still ends well above the edge. Asserted in tests/popup/popup-height.spec.js. */
-#popup-root:has(#settings-placeholder:not([hidden])) .history-tooltip {
-    max-height: 260px;
-    overflow-y: auto;
-    padding-bottom: 8px; /* Remove extra padding when fully visible */
-}
 
 /* A bullet, the name, then its source glyph on the right. A long name wraps
    under itself, between the two. The bullet stays on the first line, the
@@ -566,28 +604,23 @@ input:checked ~ .wide-track .wide-label:last-child { color: #fff; }
 .hist-src:has(.ico-wide) { width: 24px; }
 .hist-square { display: block; width: 14px; height: 14px; border-radius: 3px; }
 
-/* Remove the extra margin when settings are open */
-#popup-root:has(#settings-placeholder:not([hidden])) .history-entry:last-child {
-    margin-bottom: 0;
-}
-
 /* === GESTURE CARD (DYNAMIC HINT) === */
 /* The gesture card. Its left edge is a stripe in the colour of each line's
    action, red by Ignore, blue by Already played (each line draws its own
-   piece over the card's 3px left border). Where two lines meet, the two
+   piece over the card's 1px left border). Where two lines meet, the two
    colours pass into each other over 8px, and only there: the upper piece runs
    on solid under the lower one, which comes in from clear over those 8px. */
 .hint {
     margin-top: 10px; font-size: 12px; background: #1a2939;
-    border: 1px solid var(--border); border-left: 3px solid transparent;
-    padding: 7px 10px; border-radius: 0 8px 8px 0;
+    border: 1px solid var(--border); border-left: 1px solid transparent;
+    padding: 7px 10px 7px 12px; border-radius: 0 8px 8px 0;
     display: flex; flex-direction: column; gap: 6px;
 }
 .hint-line { position: relative; display: flex; align-items: center; --stripe: var(--danger-text); }
 .hint-line.is-played { --stripe: #3ca8fc; }
 .hint-line.is-played .hint-label { color: #3ca8fc; }
 .hint-line::before {
-    content: ''; position: absolute; left: -13px; top: -8px; bottom: -8px; width: 3px;
+    content: ''; position: absolute; left: -13px; top: -8px; bottom: -8px; width: 1px;
     background: var(--stripe); pointer-events: none;
 }
 .hint-line + .hint-line::before { top: -7px; background: linear-gradient(to bottom, transparent, var(--stripe) 8px); }
@@ -611,19 +644,6 @@ input:checked ~ .wide-track .wide-label:last-child { color: #fff; }
 
 .mouse-icon { margin-left: 6px; vertical-align: middle; position: relative; top: -1px; }
 
-/* === ACCORDION SETTINGS === */
-details { margin-top: 10px; border: none; border-top: 1px solid var(--border); background: transparent; }
-summary { padding: 7px 10px 3px 0; cursor: pointer; font-size: 12px; color: #3ca8fc; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; display: flex; align-items: center; list-style: none; }
-summary::-webkit-details-marker { display: none; }
-/* The caret: a small triangle that points right while its part is shut and
-   turns down as it opens. The subcategories and the history droplist share it. */
-summary::after {
-    content: ''; display: inline-block; width: 0; height: 0; flex-shrink: 0;
-    border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 5px solid var(--muted);
-    transition: transform 0.2s ease-in-out; margin-left: 10px; margin-right: 2px;
-}
-details[open] > summary::after { transform: rotate(90deg); }
-
 /* The Auto-advance row's own tooltip, in place of the native title — same reason
    as the tab line's. Unlike the other two tips this one is a full
    sentence, so a nowrap box could never fit the 320px window: it is stretched
@@ -643,81 +663,75 @@ details[open] > summary::after { transform: rotate(90deg); }
    2 s here: this tip hangs over the Ignore Mode block, where the cursor is
    usually headed when it crosses this row. */
 .dq-next-row:hover .dq-next-tip { visibility: visible; opacity: 1; transition-delay: 2s; }
+/* The keyboard's focus on the row shows its tip after the aimed-at dwell. */
+.dq-next-row:has(:focus-visible) .dq-next-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
 
-/* The DQ master switch's own tooltip — aimed at, so the 0.4 s dwell. Anchored to the whole summary row
+/* The DLC switch's tip: across its row and below it, wrapping in every locale.
+   Aimed at, so the 0.4 s dwell. */
+.dlc-follow-row { position: relative; }
+.dlc-follow-tip { top: 100%; left: 0; right: 0; margin-top: 4px; }
+.dlc-follow-row:hover .dlc-follow-tip,
+.dlc-follow-row:has(:focus-visible) .dlc-follow-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
+
+/* The DQ master switch's own tooltip — aimed at, so the 0.4 s dwell. Anchored to the whole section head
    (the switch is ~42px and flush right, so a tip anchored to IT would run off the
    window) and stretched across it, so it wraps rather than clips; the trigger stays
    the switch alone. It opens UPWARD, over the surface switch: below the row
    there is only the Manual Ignore row and the panel's bottom edge, too little
    for a three-line tip in some locales. */
-#dq-section > summary { position: relative; }
+#dq-section > .sec-head { position: relative; }
 .dq-master-tip {
     bottom: 100%; left: 16px; right: 16px; margin-bottom: 4px;
     letter-spacing: 0; text-transform: none;
 }
-.settings-subcat > summary .switch:hover + .dq-master-tip { visibility: visible; opacity: 1; transition-delay: 0.4s; }
+.sec-head .switch:hover + .dq-master-tip,
+.sec-head .switch:has(:focus-visible) + .dq-master-tip { visibility: visible; opacity: 1; transition-delay: 0.4s; }
 
 .settings-content { padding: 6px 0 0 0; display: flex; flex-direction: column; gap: 6px; }
 /* SETTINGS' body: the panel's side padding back under the full-width bar. Its
    subcategories are full-width rows ruled off by their own borders, so the
    flex gap is dropped and the surface switch keeps its own air below. */
 #settings-placeholder { padding: 6px 16px 10px; gap: 0; }
-#surface-row { padding-bottom: 6px; }
 .section-title { font-size: 11px; color: var(--text); text-transform: uppercase; font-weight: 700; letter-spacing: .5px; }
 
-/* The surface switch opens SETTINGS under its "Interface:" caption. */
-.surface-label { display: block; margin-bottom: 4px; font-size: 12px; }
-#surface-row .wide-switch { margin-top: 0; }
+/* Both segmented switches in SETTINGS (Interface, Ignore Mode) share one row
+   form: the caption on the left, a line saved for the 600px budget
+   (tests/popup/popup-height.spec.js). Where the two halves' words leave no room
+   for it, the caption wraps above the switch. The track's two columns are 1fr
+   each, so the switch's wanted width (max-content) is twice its longer half and
+   the knob's 50% stays true. Capped at the row, a switch wider than that wraps
+   its words inside each half instead of running past the edge. */
+.seg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.seg-cap { font-size: 12px; }
+.seg-row .wide-switch { flex: 1 0 max-content; min-width: 0; max-width: 100%; margin-top: 0; }
+.seg-row .wide-track { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.seg-row .wide-label { padding: 0 6px; display: flex; align-items: center; justify-content: center; line-height: 1.1; }
+#surface-row { padding-bottom: 6px; }
 
-/* Collapsible feature subcategories inside SETTINGS (Discovery Queue / Manual Ignore):
-   full-width rows like the bars above them, ruled off by a top border. Spacing
-   comes from their padding alone, kept tight for the 600px budget in
-   tests/popup/popup-height.spec.js. */
-.settings-subcat { interpolate-size: allow-keywords; margin: 0 -16px; border-top: 1px solid var(--border); }
-.settings-subcat > summary { padding: 4px 16px; color: #fff; }
-.settings-subcat > summary .section-title { flex: 1; color: #fff; }
-.settings-subcat > summary .switch { margin-right: 2px; }
+/* Switches in SETTINGS a size down from the panel's 42×24 (the header's
+   master switch keeps that size). */
+#settings-placeholder .switch { width: 36px; height: 20px; }
+#settings-placeholder .slider:before { width: 14px; height: 14px; }
+#settings-placeholder input:checked + .slider:before { transform: translateX(16px); }
+
+/* The feature sections in SETTINGS (Discovery Queue, Manual Ignore), always
+   open: full-width rows like the bars above them, ruled off by a top border.
+   Spacing comes from their padding alone, kept tight for the 600px budget in
+   tests/popup/popup-height.spec.js. Titles in sentence case: in capitals the
+   longer translations ran to two lines. The DQ master switch ends its head, on
+   the same right edge as every other switch. */
+.settings-subcat { margin: 0 -16px; border-top: 1px solid var(--border); }
+.settings-subcat > .sec-head { display: flex; align-items: center; gap: 8px; padding: 4px 16px; min-height: 32px; }
+.sec-head .section-title { flex: 1; color: #fff; font-size: 12px; text-transform: none; letter-spacing: 0; }
 .subcat-content { padding: 2px 16px 6px; display: flex; flex-direction: column; gap: 6px; }
+/* The DQ settings hang off its master switch: a rule down their left side. */
+#q-sub-settings { display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--border); padding-left: 10px; }
 /* .stat-row has its own margin-bottom for the stats block at the top of the
    panel, where rows are not in a flex column. Here they are, so that margin
    stacked on the gap and every row sat 15px from the next instead of 8 — four
    times over in the Manual Ignore subcategory, which is the state that has to
    fit the 600px action-popup window. */
 .subcat-content .stat-row { margin-bottom: 0; }
-
-/* Smooth expand/collapse. ::details-content keeps the body rendered while it
-   animates height (0 ↔ auto via interpolate-size), so a close still animates
-   instead of snapping. When two subcats swap (mutual exclusion) the growing and
-   shrinking boxes transition together — no full-height flash. overflow is
-   clipped during the motion for a clean reveal, then restored to visible AFTER
-   the open finishes (0s .26s delay) so the upward-opening shortcut dropdowns
-   aren't clipped while idle-open. Browsers without ::details-content just snap. */
-.settings-subcat::details-content {
-    block-size: 0;
-    overflow: hidden;
-    opacity: 0;
-    /* content-visibility stays visible for the length of the close: without it
-       the closing sibling snapped shut at once and the panel dipped before the
-       opening one grew. */
-    transition: block-size .26s ease, opacity .2s ease .04s, content-visibility .26s allow-discrete;
-}
-.settings-subcat[open]::details-content {
-    block-size: auto;
-    opacity: 1;
-    overflow: visible;
-    /* allow-discrete, or the delay is ignored and the body sticks out of the
-       growing box, putting a scrollbar on the panel for the length of the open. */
-    transition: block-size .26s ease, opacity .2s ease, overflow 0s .26s allow-discrete;
-}
-/* Solo collapse (JS-marked): a slower, content-preserving close. The base rule
-   snaps content-visibility to hidden the instant [open] is removed (content
-   vanishes, only the empty box shrinks); keeping content-visibility in the
-   transition with allow-discrete keeps the body rendered for the full 0.5s so
-   the collapse actually animates. Concurrent sibling collapses don't get this
-   class, so their timing is unchanged. */
-.settings-subcat.solo-collapse::details-content {
-    transition: block-size .5s ease, opacity .3s ease, content-visibility .5s allow-discrete;
-}
 
 select {
     appearance: none; -webkit-appearance: none;
@@ -746,12 +760,20 @@ select option { background: var(--menu); color: #fff; }
 /* The keyboard drives the transparent <select> (popup_settings.js enhanceSelect). */
 .select-shell:has(select:focus-visible) .select-display { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mini-arrow { display: inline-block; vertical-align: middle; flex-shrink: 0; }
-/* The un-ignore ring is a 16px square where the swipe swoosh is 22px wide, so its
-   button ends ~8px short of the two above it. This margin is the padding that
-   buys the alignment back — cosmetic only, and calibrated on the ENGLISH labels
-   (a right-aligned button in a locale whose words run longer or shorter simply
-   sits where its own text puts it). */
-.mini-arrow.ring { margin-left: 8px; }
+/* The un-ignore ring is a 16px square where the swipe swoosh is 22px wide: the
+   margins centre it in the same 22px cell. */
+.mini-arrow.ring { margin: 0 3px; }
+
+/* The three gesture selects in Manual Ignore: one grid, so they share the width
+   of the widest, each drawn as a field (inset, border) with its text on the
+   left and the glyph in a fixed cell on the right. */
+.select-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; }
+.select-grid > .stat-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.select-grid > .stat-row > span:first-child { padding-right: 0; }
+.select-grid .select-shell { display: flex; }
+.select-grid .select-display { flex: 1; gap: 6px; background: var(--inset); border: 1px solid var(--border); padding: 3px 8px; }
+.select-grid .select-shell:hover .select-display { background: var(--hover); }
+.select-grid .select-display .sd-text { flex: 1; }
 
 /* Custom dropdown menu (replaces the OS-rendered <select> list) */
 .select-menu {
@@ -807,16 +829,16 @@ select option { background: var(--menu); color: #fff; }
 /* A band across the whole panel (the negative margins cancel #popup-root's
    padding), ruled off above. With no tab open it is the panel's lower edge,
    and an open pane rules itself off under it. Four equal cells, ruled off
-   from each other: the lists button, the AI tab, the language droplist and
-   the settings gear, each centred in its cell. The rules are inset shadows,
+   from each other: the lists button, the AI tab, the Tags tab and the
+   settings gear, each centred in its cell. The rules are inset shadows,
    so they take no width and the cells stay equal. A button's name is its
    tooltip and its aria-label. */
 #tabline {
-    position: relative; display: flex; margin: 10px -16px 0;
-    border-top: 1px solid var(--border);
+    position: relative; display: flex; margin: 6px -16px 0;
+    border-top: 2px solid var(--border);
     background: rgba(255, 255, 255, .025);
 }
-#lists-btn, #tab-ai, #tab-lang { box-shadow: inset -1px 0 0 var(--border); }
+#lists-btn, #tab-ai, #tab-tags { box-shadow: inset -1px 0 0 var(--border); }
 #lists-btn { position: relative; flex: 1 1 0; }
 #lists-btn[aria-expanded="true"] { color: #fff; background: rgba(69, 161, 250, .12); }
 #lists-btn > svg { display: block; width: 26px; height: 13px; transition: opacity .2s ease, transform .25s ease; }
@@ -833,7 +855,44 @@ select option { background: var(--menu); color: #fff; }
 #ilap-popup-mount #lists-btn > .lists-back { transform: translateY(-6px) rotate(-90deg); }
 #ilap-popup-mount #lists-btn[aria-expanded="true"] > .lists-back { transform: rotate(-90deg); }
 @media (prefers-reduced-motion: reduce) { #lists-btn > svg { transition: none; } }
-#tabbar { position: relative; display: flex; flex: 3 1 0; min-width: 0; }
+/* A list changed since the drawer was last open (ListPanes _showBtnDot): a
+   blue dot by the glyph's top right corner, moving with it. It grows in as it
+   fades in and shrinks out once the drawer shuts (reduced motion: it fades). */
+#lists-btn > .lists-dot {
+    position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -10px 0 0 10px;
+    border-radius: 50%; background: var(--accent); pointer-events: none;
+    opacity: 0; transform: scale(0); visibility: hidden;
+    transition: opacity .2s ease, transform .25s ease, visibility 0s .25s;
+}
+#lists-btn.has-dot > .lists-dot { opacity: 1; transform: none; visibility: visible; transition-delay: 0s; }
+#lists-btn.has-dot[aria-expanded="true"] > .lists-dot { transform: translateX(8px); }
+@media (prefers-reduced-motion: reduce) {
+    #lists-btn > .lists-dot { transform: none; transition: opacity .2s ease, visibility 0s .2s; }
+    #lists-btn[aria-expanded="true"] > .lists-dot { transform: translateX(8px); }
+}
+/* Something new in the menu since an update (ui/popup_news.js): the same dot
+   by the gear's and the AI glyph's top right corner. It shrinks out once the
+   menu has been opened and shut (reduced motion: it fades). */
+.tab > .news-dot {
+    position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -12px 0 0 9px;
+    border-radius: 50%; background: var(--accent); pointer-events: none;
+    opacity: 0; transform: scale(0); visibility: hidden;
+    transition: opacity .2s ease, transform .25s ease, visibility 0s .25s;
+}
+#tab-ai > .news-dot { margin: -14px 0 0 14px; }
+.tab.has-news > .news-dot { opacity: 1; transform: none; visibility: visible; transition-delay: 0s; }
+@media (prefers-reduced-motion: reduce) {
+    .tab > .news-dot { transform: none; transition: opacity .2s ease, visibility 0s .2s; }
+}
+/* The new rows inside it: a dot after the name. They go with the menu's dot
+   while the menu is shut, so they need no motion. */
+.news::after {
+    content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: .15em;
+    border-radius: 50%; background: var(--accent);
+}
+/* Max's name is centred under its tick: the dot stands beside it. */
+.ai-level-name.news::after { position: absolute; left: 100%; top: 50%; margin: -3px 0 0 3px; }
+#tabbar { position: relative; display: flex; flex: 2 1 0; min-width: 0; }
 .tab {
     position: relative; flex: 1 1 0; min-width: 0; height: 34px; margin: 0; padding: 0;
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -862,7 +921,7 @@ select option { background: var(--menu); color: #fff; }
 /* The AI tab's glyph (ui/popup_markup.js AI_GLYPH): the word AI with a filter
    funnel right of it. The word follows the level the slider shows (popup_ai.js sets
    data-level): Off the word alone, Low in a blue frame (the extension only
-   tells), Medium struck through in yellow, High in red, Max in black, each in
+   tells), Medium struck through in yellow, High in orange, Max in red, each in
    the slider's colour. A frame or a strike comes and goes drawn along its
    length. A frame taken back is hidden once it is gone: a closed path with its
    dash shifted off still leaves a dot where it starts. On hover the funnel and
@@ -870,7 +929,7 @@ select option { background: var(--menu); color: #fff; }
    stays in the DOM as text, out of sight. */
 #tab-ai .ai-ico { position: relative; display: block; width: 33px; height: 22px; }
 #tab-ai .ai-glyph { display: block; overflow: visible; }
-:is(#tab-ai, #tab-lang) .tab-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; font-size: 0; }
+#tab-ai .tab-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; font-size: 0; }
 .ai-glyph :is(.ai-funnel, .ai-letters) { transform-box: fill-box; transform-origin: center; transition: transform .2s ease; }
 .tab:hover .ai-glyph .ai-funnel { transform: scale(1.12); }
 .ai-glyph .ai-letters { fill: #fff; }
@@ -879,8 +938,9 @@ select option { background: var(--menu); color: #fff; }
 .ai-glyph .ai-frame { stroke: #1a9fff; stroke-dasharray: 1; stroke-dashoffset: 1; visibility: hidden; transition: stroke-dashoffset .4s ease-out, visibility .4s; }
 #tab-ai[data-level="1"] .ai-glyph .ai-frame { stroke-dashoffset: 0; visibility: visible; }
 #tab-ai:is([data-level="2"], [data-level="3"], [data-level="4"]) .ai-glyph .ai-slash { clip-path: inset(0 0 0 0); }
-#tab-ai[data-level="2"] .ai-glyph .ai-slash { fill: #ffd21a; }
-#tab-ai[data-level="4"] .ai-glyph .ai-slash { fill: #111111; stroke: #c7d5e0; stroke-width: .5px; }
+#tab-ai[data-level="2"] .ai-glyph .ai-slash { fill: #e6d34a; }
+#tab-ai[data-level="3"] .ai-glyph .ai-slash { fill: #ff7a1a; }
+#tab-ai[data-level="4"] .ai-glyph .ai-slash { fill: #e3261f; }
 #tab-ai:is([data-level="2"], [data-level="3"], [data-level="4"]):hover .ai-glyph .ai-slash { animation: ilap-ai-strike .32s ease-out; }
 #tab-ai[data-level="1"]:hover .ai-glyph .ai-frame { animation: ilap-ai-frame .45s ease-out; }
 @keyframes ilap-ai-strike { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
@@ -894,25 +954,22 @@ select option { background: var(--menu); color: #fff; }
 .ai-shot-pic[data-shot="ai"]::before {
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Cdefs%3E%3ClinearGradient id='s' gradientUnits='userSpaceOnUse' x1='2.54' y1='14.08' x2='19.46' y2='7.92'%3E%3Cstop offset='0' stop-color='%23e3261f' stop-opacity='0.8'/%3E%3Cstop offset='0.05' stop-color='%23e3261f'/%3E%3Cstop offset='1' stop-color='%23e93831'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='%23fff' d='M5.17 16.5 7.25 5.5H10.02L12.07 16.5H9.83L9.46 14.18H7.85L7.47 16.5ZM8.06 12.72H9.23L8.65 8.43ZM14.4 16.5V5.5H16.83V16.5Z'/%3E%3Cg fill='url%28%23s%29' opacity='.85'%3E%3Cpolygon points='2.88,15.02 20.04,9.52 18.88,6.32 2.2,13.14'/%3E%3Ccircle cx='2.54' cy='14.08' r='1'/%3E%3Ccircle cx='19.46' cy='7.92' r='1.7'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
 }
-/* The language: a globe in the tab's colour, the panel's language code in
-   white, in the AI tab's letters (TabBar.relabel draws it), and the panel's
-   caret (summary::after), which turns down while the grid is out. The code
-   stays in the DOM as text, out of sight, as the word AI does. */
-.lang-glyph { display: block; flex-shrink: 0; fill: #fff; }
-.lang-caret {
-    display: block; width: 0; height: 0; flex-shrink: 0; margin-left: -1px;
-    border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 5px solid var(--muted);
-    transition: transform .2s ease-in-out;
-}
-#tab-lang[aria-selected="true"] .lang-caret { transform: rotate(90deg); }
-/* A gear (the AI tab's, the settings') turns by one tooth (8 teeth, 45°) on
-   hover and stays turned while its tab is open, so it looks the same at rest either way. */
+/* The gear turns by one tooth (8 teeth, 45°) on hover. */
 .gear-ico { transition: transform .35s ease-in-out; }
-.tab[aria-selected="true"] .gear-ico { transform: rotate(45deg); }
 .tab:hover .gear-ico { transform: rotate(45deg) scale(1.15); }
 @media (prefers-reduced-motion: reduce) {
-    .gear-ico, .tab::after, .lang-caret { transition: none; }
+    .gear-ico, .tab::after { transition: none; }
 }
+/* The panel's language code (TabBar.relabel draws it in the AI tab's
+   letters) on a blue square at the gear's lower right corner, ringed in the
+   line's colour so it stands off the teeth. It stays still as the gear turns. */
+.gear-box { position: relative; display: grid; place-items: center; }
+.gear-lang {
+    position: absolute; right: -8px; bottom: -6px; display: grid; place-items: center;
+    min-width: 15px; height: 14px; padding: 0 2px; border-radius: 3px;
+    background: var(--toggle); color: #fff; box-shadow: 0 0 0 2px #1e2d3f;
+}
+.gear-code { display: block; fill: currentColor; }
 /* A tab's name, over the line and kept inside it (TabBar._placeTip). Aimed
    at, so the 0.4 s dwell. */
 .tab-tip {
@@ -929,6 +986,47 @@ select option { background: var(--menu); color: #fff; }
 #tab-panel.moving { overflow: hidden; }
 #tab-panel > .tab-pane[hidden] { display: none; }
 #tab-panel > .tab-pane { border-top: 1px solid var(--border); }
+
+/* The settings screen (SettingsView, popup_tabs.js) over the whole panel.
+   While it moves in or out, or its height follows a change, the panel clips
+   (.set-on). Once in (.set-in), the panel's own content leaves the layout
+   and the panel is as tall as the screen. */
+#popup-root:is(.set-on, .set-in) { position: relative; }
+#popup-root.set-on { overflow: hidden; }
+#popup-root.set-in > :not(#settings-layer) { display: none; }
+#settings-layer { position: absolute; top: 0; left: 0; width: 100%; }
+#settings-layer[hidden] { display: none; }
+/* The back arrow, then the two pages' tabs with one accent mark that slides
+   between them. */
+.set-head { display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 8px 0 4px; border-bottom: 1px solid var(--border); }
+.set-back {
+    flex-shrink: 0; width: 34px; height: 32px; display: grid; place-items: center;
+    background: none; border: 0; border-radius: 6px; color: var(--text-2); cursor: pointer;
+    transition: background-color .15s ease, color .15s ease;
+}
+.set-back:hover { background: var(--hover); color: #fff; }
+.set-back svg { display: block; }
+.set-tabs { position: relative; flex: 1; min-width: 0; display: flex; align-self: stretch; }
+.set-tab {
+    flex: 1 1 0; min-width: 0; padding: 0 4px; background: none; border: 0; cursor: pointer;
+    color: var(--muted); font: 800 12px var(--font); letter-spacing: .04em; text-transform: uppercase;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s ease;
+}
+.set-tab:hover, .set-tab[aria-selected="true"] { color: #fff; }
+:is(.set-back, .set-tab):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+.set-ink {
+    position: absolute; bottom: -1px; left: 18px; width: calc(50% - 36px); height: 2px; border-radius: 2px;
+    background: var(--accent); pointer-events: none; transition: left .28s cubic-bezier(.22, .8, .24, 1);
+}
+#set-tabs[data-page="lang"] .set-ink { left: calc(50% + 18px); }
+@media (prefers-reduced-motion: reduce) { :is(.set-back, .set-tab, .set-ink) { transition: none; } }
+/* Both pages in one cell, so the screen is as tall as the taller one in any
+   language. The page out of view keeps its room. It clips while a page
+   pushes in. */
+.set-pages { display: grid; }
+.set-pages.moving { overflow: hidden; }
+.set-page { grid-area: 1 / 1; min-width: 0; }
+.set-page.off { visibility: hidden; }
 
 /* The panel and the drawers side by side, one drawer out at a time. A drawer
    grows from no width on the left (slideDrawer in popup_tabs.js animates it)
@@ -993,6 +1091,9 @@ select option { background: var(--menu); color: #fff; }
     position: absolute; width: 304px; height: auto; z-index: 20; overflow: visible;
 }
 #ilap-popup-mount #queue-drawer { left: 8px; }
+/* Shut, it leaves the layout: its strips, hidden, made the page taller and
+   the window with it. */
+#ilap-popup-mount #queue-drawer:not(.shown) { display: none; }
 /* There the panel under the header dims and blurs while the queue is out, so
    the queue reads as a window of its own over it. The header, with the icon
    that shuts the queue, stays clear. A click on the dimmed panel shuts the
@@ -1037,75 +1138,43 @@ select option { background: var(--menu); color: #fff; }
 .drawer-inner::-webkit-scrollbar-track { background: transparent; }
 .list-pane + .list-pane { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 
-/* The AI row's year: a droplist button as wide as its year, on the right by
-   the count, with the caret the history box and the subcategories have,
-   turning down while its list is open. */
-.ai-year {
-    flex: none; max-width: 100%; margin-left: auto; display: inline-flex; align-items: center; gap: 8px;
-    padding: 3px 8px; border-radius: 5px; background: var(--inset); border: 1px solid var(--border);
-    color: #fff; font-family: inherit; font-size: 12px; font-weight: 700; text-align: left; cursor: pointer;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    transition: border-color .15s ease;
+/* A folder of lists, Unity style (ListPanes _render): its row is a button
+   with a caret that turns down while it is open, a folder icon, its name and
+   how many games its lists have together. Its lists' rows fold open under it,
+   set in past a guide line. The "…" row under the open AI folder stands for
+   all the rest. */
+.folder-row, .more-row {
+    width: 100%; border: none; background: none; text-align: left;
+    font-family: inherit; color: inherit; cursor: pointer;
 }
-.ai-year:hover, .ai-year[aria-expanded="true"] { border-color: var(--accent); }
-.ai-year:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ai-year::after {
-    content: ''; flex-shrink: 0; width: 0; height: 0;
+.list-row.folder-row { padding-left: 6px; }
+.folder-row > .list-name { color: #fff; }
+.folder-row:focus-visible, .more-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.caret {
+    flex: none; width: 0; height: 0;
     border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 5px solid var(--muted);
     transition: transform .2s ease;
 }
-.ai-year[aria-expanded="true"]::after { transform: rotate(90deg); }
-/* The AI row keeps its year button beside the name while both fit, and wraps
-   it onto a line of its own at the right when they don't ("2023 and earlier",
-   a German TBA). The name's basis is its whole text, so the row wraps before
-   the name would. popup_presets.js _moveYear animates the switch. */
-.ai-head { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-/* The name and its blue dot wrap as one. */
-.ai-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
-.ai-name > .list-name { flex: 0 1 auto; }
-/* The years drop under the year button, against its right edge, over the
-   rows below, so the block keeps its height. ListPanes _placeYears sets
-   where, and how tall the box may be: down to the block's bottom, scrolling
-   inside itself past that. They stay drawn while shut, folded to no height,
-   faded out and out of reach, so opening and closing both move: the fold
-   opens or shuts as they fade. */
-#ai-pane { position: relative; }
-.ai-years {
-    position: absolute; z-index: 5; width: max-content; max-width: 100%;
-    display: grid; grid-template-rows: 0fr;
-    visibility: hidden; opacity: 0;
-    transition: grid-template-rows .2s ease, opacity .18s ease-in, visibility 0s linear .2s;
+.folder.open > .folder-row .caret { transform: rotate(90deg); }
+.folder-ico { flex: none; width: 14px; height: 14px; color: var(--muted); }
+.more-row > .list-name { flex: 0 1 auto; color: var(--muted); font-size: 14px; letter-spacing: 2px; }
+/* A fold grows from no height as it fades in, and back, and is hidden once
+   shut. Its rows' tips get out over its edges once it is open (.open-done). */
+.fold {
+    display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden;
+    transition: grid-template-rows .26s ease, opacity .2s ease .04s, visibility 0s linear .26s;
 }
-.ai-years.open {
-    grid-template-rows: 1fr; visibility: visible; opacity: 1;
-    transition: grid-template-rows .2s ease, opacity .2s ease-out, visibility 0s;
+/* inherit: an open fold hides with its shut drawer (the widget's lists drawer
+   does not clip, so a fold set visible stayed on the store page). */
+.fold.on { grid-template-rows: 1fr; opacity: 1; visibility: inherit; transition: grid-template-rows .26s ease, opacity .2s ease, visibility 0s; }
+.fold-in { min-height: 0; min-width: 0; overflow: hidden; }
+.fold.open-done > .fold-in { overflow: visible; }
+.folder > .fold > .fold-in { position: relative; }
+.folder > .fold > .fold-in > .list-row { padding-left: 25px; }
+.folder > .fold > .fold-in::before {
+    content: ''; position: absolute; left: 13px; top: 2px; bottom: 6px; width: 1px; background: var(--border);
 }
-.ai-years-in { min-height: 0; overflow: hidden; }
-.ai-years-box {
-    display: flex; flex-direction: column; padding: 3px;
-    overflow-y: auto; overscroll-behavior: contain;
-    background: var(--menu); border: 1px solid var(--border); border-radius: 8px;
-}
-.ai-years-box::-webkit-scrollbar { width: 6px; }
-.ai-years-box::-webkit-scrollbar-track { background: transparent; }
-@media (prefers-reduced-motion: reduce) { .ai-years, .ai-years.open { transition: none; } }
-.ai-opt {
-    flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap;
-    padding: 4px 8px; border: none; border-radius: 5px; background: none; text-align: left;
-    color: var(--text); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
-    transition: background-color .15s ease, color .15s ease;
-}
-.ai-opt:hover { background: var(--hover); color: #fff; }
-.ai-opt.selected { background: var(--selected); color: #fff; }
-.ai-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.ai-opt.is-done { color: var(--muted); }
-.ai-opt-mark { font-size: 10px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-.ai-opt.is-done .ai-opt-mark { color: #7bd96b; }
-/* A year in the queue: the row's ✓ beside it. The year is not run yet, so
-   it keeps its colour. */
-.ai-opt-mark.is-queued { display: inline-flex; color: var(--accent); }
-/* A year whose list changed since the user ran it (ListPanes _dot). */
-.ai-opt-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .fold, .fold.on, .caret { transition: none; } }
 
 /* The lists' rows (ui/popup_presets.js): a row per list, its game count and a
    + that queues it. A list in the queue or run to its end says so in place of
@@ -1116,50 +1185,131 @@ select option { background: var(--menu); color: #fff; }
 .ai-check { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 4px; cursor: pointer; }
 .ai-check input { position: absolute; margin: 0; }
 .ai-check-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; font-weight: 600; line-height: 1.3; color: var(--text); }
-.ai-sub { font-size: 11px; font-weight: 400; color: var(--muted); }
+/* A box's note over the row above it, a second after the hover on its row or
+   in its switch's keyboard focus. */
+.ai-check-tip {
+    bottom: 100%; left: 4px; margin-bottom: -2px;
+    width: max-content; max-width: 220px;
+}
+.ai-check:hover .ai-check-tip,
+.ai-check:has(input:focus-visible) .ai-check-tip { visibility: visible; opacity: 1; transition-delay: 1s; }
 /* The AI level: a slider on five ticks, Off to Max, each named under its
    tick (the names are its buttons too), and a round tick button that comes
    in while a moved level waits for it. The thumb's centre runs from 7px to
    the width less 7px, and the ticks stand on those points. Every level's
    hint sits in one cell, so the pane keeps one height across them. */
-.ai-level { padding: 2px 4px 6px; --lvl: #8f98a0; }
+/* Its own layer over the shot and boxes below, so a level's tip covers them:
+   the dimmed shot (opacity) and the switches would paint over it. */
+.ai-level { position: relative; z-index: 2; padding: 2px 4px 6px; --lvl: #8f98a0; }
 /* The level's colour on the slider: the track filled from the start up to the
    level, and the thumb's ring. Off grey, Low blue (it only tells), Medium
-   yellow, High red, Max black. The AI flags on store pages take the same
-   colours (styles.css .ilap-ai-flag). */
+   yellow, High orange, Max red. The AI flags on store pages take the same
+   colours (styles.css .ilap-ai-flag). The Tags tab's High stays red. */
 .ai-level[data-level="1"] { --lvl: #1a9fff; }
-.ai-level[data-level="2"] { --lvl: #ffd21a; }
+.ai-level[data-level="2"] { --lvl: #e6d34a; }
 .ai-level[data-level="3"] { --lvl: #e3261f; }
-.ai-level[data-level="4"] { --lvl: #111111; }
-.ai-level-row { display: flex; align-items: flex-start; gap: 10px; }
+#ai-tab-pane .ai-level[data-level="3"] { --lvl: #ff7a1a; }
+.ai-level[data-level="4"] { --lvl: #e3261f; }
+/* Max's thumb, and the ghost previewing it, is a flickering flame in place
+   of the ring: red with orange and a yellow core, red flecks in it and
+   sparks off its top. Its box is 14px wide as the ring is and 18px tall,
+   centred on the track, scaled up from near its foot. Under reduced motion
+   it stands still. */
+.ai-level {
+    /* The flame in parts (.ai-flame below). */
+    --flame-f: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Cpath fill='%23e3261f' d='M8 1.2c1 3 4.3 4.8 5.9 7.9 1.8 3.4 1.4 7.4-1.4 9.8-1.2 1-2.8 1.6-4.5 1.6s-3.3-.6-4.5-1.6C.7 16.5.3 12.3 2.2 9.3c.4 1.3 1.1 2.1 2 2.4C3.9 7.6 5.9 3.9 8 1.2z'/%3E%3C/svg%3E");
+    --flame-o: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Cpath fill='%23ff7a1a' d='M8 4.4c.6 2.6 3.1 4.1 4.6 6.8 1.5 2.7 1.3 6.1-1 8.2-.9.9-2.2 1.3-3.6 1.3s-2.7-.4-3.6-1.3c-2.2-2-2.4-5.3-.8-7.8.5 1.3 1.4 2.1 2.4 2.3C5.4 10.3 6.7 6.8 8 4.4z'/%3E%3Cpath fill='%23e3261f' d='M10.6 10.6c.8 1 1 2.2.5 3.3-.2-1-.6-1.6-1-2.2.2-.4.4-.7.5-1.1zM5 14.6c-.4.9-.3 1.9.3 2.6 0-.8.2-1.4.5-1.9-.3-.2-.6-.4-.8-.7z'/%3E%3C/svg%3E");
+    --flame-c: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Cpath fill='%23e6d34a' d='M8 12.4c.4 1.7 2.1 2.7 2.1 4.6 0 1.4-.9 2.4-2.1 2.4s-2.1-1-2.1-2.4c0-1.6 1.3-2.8 2.1-4.6z'/%3E%3C/svg%3E");
+    --flame-e1: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Ccircle cx='6' cy='3' r='.7' fill='%23ff3b30'/%3E%3C/svg%3E");
+    --flame-e2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Ccircle cx='10.4' cy='2.4' r='.6' fill='%23ff3b30'/%3E%3C/svg%3E");
+    --flame-e3: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Ccircle cx='8.2' cy='1.2' r='.55' fill='%23ff7a1a'/%3E%3C/svg%3E");
+}
+/* Max's name, orange easing into red (a lighter red than Max's own, for
+   small type). On Max, High's name is lit too, and one gradient runs from
+   High's name through Max's. */
+.ai-level-tick[data-level="4"] .ai-level-name {
+    background: linear-gradient(90deg, #ff7a1a, #ff4d3d); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+#ai-tab-pane .ai-level[data-level="4"] .ai-level-tick[data-level="3"] { font-weight: 700; }
+#ai-tab-pane .ai-level[data-level="4"] .ai-level-tick[data-level="3"] .ai-level-name {
+    background: linear-gradient(90deg, #ff7a1a, #ff6a24); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+#ai-tab-pane .ai-level[data-level="4"] .ai-level-tick[data-level="4"] .ai-level-name {
+    background-image: linear-gradient(90deg, #ff5e27, #ff4d3d);
+}
+/* Over the hints below, which take a layer of their own while they fade:
+   the level tip hangs over them. */
+.ai-level-row { position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 10px; }
 /* As wide as the save button on the right, so the slider stays centred. */
 .ai-level-row::before { content: ''; flex: none; width: 28px; }
 .ai-level-track { position: relative; flex: 1; min-width: 0; padding: 0 6px; }
-#ai-level {
+:is(#ai-level, #tags-level) {
     position: relative; z-index: 1; display: block; width: 100%; height: 18px; margin: 0;
     background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none;
-    --fill: 0%;
+    /* The fill, 0 to 1 of the way (popup_ai.js slideLevel), stops at the
+       ring's left edge, so it meets the ring and never runs to the middle of
+       the see-through preview. The thumb is 14px. */
+    --fill: 0;
+    --fill-to: calc((100% - 14px) * var(--fill) + 1px);
 }
-#ai-level:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 9px; }
-#ai-level::-webkit-slider-runnable-track {
+:is(#ai-level, #tags-level):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 9px; }
+:is(#ai-level, #tags-level)::-webkit-slider-runnable-track {
     height: 4px; border-radius: 2px;
-    background: linear-gradient(to right, var(--lvl) var(--fill), #3a4a5e var(--fill));
+    background: linear-gradient(to right, var(--lvl) var(--fill-to), #3a4a5e var(--fill-to));
 }
-#ai-level::-webkit-slider-thumb {
+:is(#ai-level, #tags-level)::-webkit-slider-thumb {
     -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; box-sizing: border-box;
     border-radius: 50%; background: #fff; border: 3px solid var(--lvl);
     transition: border-color .2s ease;
 }
-#ai-level::-moz-range-track { height: 4px; border-radius: 2px; background: #3a4a5e; }
-#ai-level::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--lvl); }
-#ai-level::-moz-range-thumb {
+.ai-level[data-level="4"] #ai-level::-webkit-slider-thumb {
+    height: 18px; margin-top: -7px; border: 0; border-radius: 0; background: none;
+}
+/* On Max the fill is High's orange up to High's tick, then eases into red. */
+.ai-level[data-level="4"] #ai-level::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, #ff7a1a min(var(--hi), var(--fill-to)), #e3261f var(--fill-to), #3a4a5e var(--fill-to));
+}
+:is(#ai-level, #tags-level)::-moz-range-track { height: 4px; border-radius: 2px; background: #3a4a5e; }
+:is(#ai-level, #tags-level)::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--lvl); }
+:is(#ai-level, #tags-level)::-moz-range-thumb {
     width: 14px; height: 14px; box-sizing: border-box;
     border-radius: 50%; background: #fff; border: 3px solid var(--lvl);
     transition: border-color .2s ease;
 }
+.ai-level[data-level="4"] #ai-level::-moz-range-thumb {
+    height: 18px; border: 0; border-radius: 0; background: none;
+}
+/* On Max the thumb is see-through and the flame stands over it, its parts
+   each a layer of its own that moves by transform and opacity, on the
+   compositor. An animated SVG image would repaint every frame. It goes
+   where the thumb does (--fill on the track, popup_ai.js slideLevel). The
+   ghost previewing Max has the same parts. */
+.ai-flame {
+    display: none; position: absolute; z-index: 2; top: 0; width: 14px; height: 18px; pointer-events: none;
+    left: calc(6px + (100% - 26px) * var(--fill, 0));
+    transform: scale(1.4); transform-origin: 50% 80%;
+}
+.ai-level[data-level="4"] .ai-flame { display: block; }
+:is(.ai-flame, .ai-level-ghost) > span { position: absolute; inset: 0; background-position: center; background-size: contain; background-repeat: no-repeat; }
+.ai-flame-f { background-image: var(--flame-f); transform-origin: 50% 93.2%; animation: ai-flame-f 1.3s ease-in-out infinite alternate; }
+.ai-flame-o { background-image: var(--flame-o); transform-origin: 50.3% 94.1%; animation: ai-flame-o .9s ease-in-out infinite alternate; }
+.ai-flame-c { background-image: var(--flame-c); transform-origin: 50% 88.2%; animation: ai-flame-c .7s ease-in-out infinite alternate; }
+.ai-flame-e { opacity: 0; animation: ai-flame-e 1.8s linear infinite; }
+.ai-flame-e:nth-child(4) { background-image: var(--flame-e1); }
+.ai-flame-e:nth-child(5) { background-image: var(--flame-e2); animation-delay: .6s; }
+.ai-flame-e:nth-child(6) { background-image: var(--flame-e3); animation-delay: 1.2s; }
+@keyframes ai-flame-f { from { transform: scale(1.04, .95) skewX(3deg); } to { transform: scale(.97, 1.05) skewX(-4deg); } }
+@keyframes ai-flame-o { from { transform: scale(.97, 1.03) skewX(-3deg); } to { transform: scale(1.03, .95) skewX(3deg); } }
+@keyframes ai-flame-c { from { transform: scale(1, 1); } to { transform: scale(.88, 1.14); } }
+/* 2 and 4 of the image's 22 units, in the 18px box. */
+@keyframes ai-flame-e { 0% { opacity: 0; transform: translateY(1.64px); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateY(-3.27px); } }
+@media (prefers-reduced-motion: reduce) {
+    :is(.ai-flame, .ai-level-ghost) > span { animation: none; }
+}
+.ai-level[data-level="4"] #ai-level::-moz-range-progress { background: linear-gradient(to right, #ff7a1a 75%, #e3261f); }
 .ai-level-ticks { position: relative; height: 14px; }
 .ai-level-tick {
-    position: absolute; top: 2px; left: calc(7px + (100% - 14px) * var(--i) / 4); transform: translateX(-50%);
+    position: absolute; top: 2px; left: calc(7px + (100% - 14px) * var(--i) / var(--steps, 4)); transform: translateX(-50%);
     font-size: 10px; line-height: 1.2; color: var(--muted); white-space: nowrap; cursor: pointer;
     transition: color .15s ease;
 }
@@ -1168,59 +1318,280 @@ select option { background: var(--menu); color: #fff; }
     background: #4b5b70; border-radius: 1px;
 }
 .ai-level-tick:hover, .ai-level-tick.on { color: var(--text); }
+/* A level's key points, under its name after a 1.5 s hover on the name or
+   on its point of the slider (the preview's, data-pv), or under the chosen
+   one after 1.5 s on the slider from the keyboard. Its edge runs from
+   the tick's left at Off to its right at Max, so it stays in the window. */
+.ai-level-tip {
+    top: 100%; left: 50%; margin-top: 6px; transform: translateX(calc(-100% * var(--i) / var(--steps, 4)));
+    width: max-content; max-width: 230px; white-space: normal; cursor: default;
+}
+/* Its hairline in its own level's colour, Max's orange easing into red. */
+.ai-level-tick[data-level="0"] .ai-level-tip { border-color: #8f98a0; }
+.ai-level-tick[data-level="1"] .ai-level-tip { border-color: #1a9fff; }
+.ai-level-tick[data-level="2"] .ai-level-tip { border-color: #e6d34a; }
+.ai-level-tick[data-level="3"] .ai-level-tip { border-color: #e3261f; }
+#ai-tab-pane .ai-level-tick[data-level="3"] .ai-level-tip { border-color: #ff7a1a; }
+.ai-level-tick[data-level="4"] .ai-level-tip {
+    border-color: transparent;
+    background: linear-gradient(var(--inset), var(--inset)) padding-box, linear-gradient(90deg, #ff7a1a, #e3261f) border-box;
+}
+.ai-level-tip ul { margin: 0; padding-left: 14px; }
+.ai-level-tip li + li { margin-top: 3px; }
+.ai-level-tick:hover .ai-level-tip,
+.ai-level-track.previewing[data-pv="0"] .ai-level-tick[data-level="0"] .ai-level-tip,
+.ai-level-track.previewing[data-pv="1"] .ai-level-tick[data-level="1"] .ai-level-tip,
+.ai-level-track.previewing[data-pv="2"] .ai-level-tick[data-level="2"] .ai-level-tip,
+.ai-level-track.previewing[data-pv="3"] .ai-level-tick[data-level="3"] .ai-level-tip,
+.ai-level-track.previewing[data-pv="4"] .ai-level-tick[data-level="4"] .ai-level-tip,
+.ai-level-track:has(:is(#ai-level, #tags-level):focus-visible) .ai-level-tick.on .ai-level-tip { visibility: visible; opacity: 1; transition-delay: 1.75s; }
 .ai-level-tick.on { font-weight: 700; }
-/* The save button: a square centred on the slider. Once the level is stored
+/* The pointer over the slider or a name previews the nearest level
+   (popup_ai.js previewLevel sets .previewing, data-pv and --pv): a ghost
+   thumb there, and the track filled to it. The chosen level keeps its colour
+   up to its thumb, and past it the fill eases into the previewed level's.
+   A lower level (.pv-under) keeps its colour up to the ghost, and past it
+   the fill eases back into the chosen one's at its thumb. Out of the track the ghost
+   fades where it stands. Its centre is the thumb's, 9px down
+   the 18px slider above. */
+.ai-level-track[data-pv="0"] { --pv-lvl: #8f98a0; }
+.ai-level-track[data-pv="1"] { --pv-lvl: #1a9fff; }
+.ai-level-track[data-pv="2"] { --pv-lvl: #e6d34a; }
+.ai-level-track[data-pv="3"] { --pv-lvl: #e3261f; }
+#ai-tab-pane .ai-level-track[data-pv="3"] { --pv-lvl: #ff7a1a; }
+.ai-level-track[data-pv="4"] { --pv-lvl: #e3261f; }
+.ai-level-ghost {
+    position: absolute; z-index: 2; top: -16px; width: 14px; height: 14px; margin-left: -7px;
+    left: calc(7px + (100% - 14px) * var(--pv, 0) / var(--steps, 4));
+    box-sizing: border-box; border-radius: 50%; background: #fff; border: 3px solid var(--pv-lvl, var(--lvl));
+    opacity: 0; pointer-events: none; transition: opacity .15s ease;
+}
+.ai-level-track.previewing .ai-level-ghost { opacity: .7; }
+.ai-level-track[data-pv="4"] .ai-level-ghost {
+    top: -18px; height: 18px; border: 0; border-radius: 0; background: none;
+    transform: scale(1.4); transform-origin: 50% 80%;
+}
+/* The flame's parts (.ai-flame) in the ghost run only while it previews Max. */
+.ai-level-ghost > span { display: none; }
+.ai-level-track[data-pv="4"] .ai-level-ghost > span { display: block; }
+.ai-level-track.previewing :is(#ai-level, #tags-level) {
+    --pv-to: calc((100% - 14px) * var(--pv) / var(--steps, 4) + 1px);
+    --pv-fill: linear-gradient(to right, var(--lvl) min(var(--fill-to) + 12px, var(--pv-to)), var(--pv-lvl) var(--pv-to), #3a4a5e var(--pv-to));
+}
+.ai-level-track.previewing.pv-under :is(#ai-level, #tags-level) {
+    --pv-fill: linear-gradient(to right, var(--pv-lvl) min(var(--pv-to) + 12px, var(--fill-to)), var(--lvl) var(--fill-to), #3a4a5e var(--fill-to));
+}
+/* In the AI tab the way to Max, previewed or chosen, runs through High's
+   orange at High's tick into Max's red. */
+#ai-tab-pane #ai-level { --hi: calc((100% - 14px) * .75 + 1px); }
+#ai-tab-pane .ai-level-track.previewing[data-pv="4"] #ai-level {
+    --pv-fill: linear-gradient(to right, var(--lvl) min(var(--fill-to) + 12px, var(--hi)), #ff7a1a var(--hi), #e3261f var(--pv-to), #3a4a5e var(--pv-to));
+}
+#ai-tab-pane .ai-level[data-level="4"] .ai-level-track.previewing #ai-level {
+    --pv-fill: linear-gradient(to right, var(--pv-lvl) min(var(--pv-to) + 12px, var(--hi)), #ff7a1a var(--hi), #e3261f var(--fill-to), #3a4a5e var(--fill-to));
+}
+#ai-tab-pane .ai-level[data-level="4"] .ai-level-track.previewing[data-pv="4"] #ai-level {
+    --pv-fill: linear-gradient(to right, #ff7a1a var(--hi), #e3261f var(--fill-to), #3a4a5e var(--fill-to));
+}
+.ai-level-track.previewing :is(#ai-level, #tags-level)::-webkit-slider-runnable-track { background: var(--pv-fill); }
+/* Firefox fills by its progress bar, so the preview paints the track instead. */
+.ai-level-track.previewing :is(#ai-level, #tags-level)::-moz-range-track { background: var(--pv-fill); }
+.ai-level-track.previewing :is(#ai-level, #tags-level)::-moz-range-progress { background: transparent; }
+/* The save button (the AI tab's and the Tags tab's): a square centred on the
+   slider. Once the level is stored
    its floppy turns into a check mark drawn in (.saved), which then goes with
    the button (popup_presets.js SAVED_MS, SAVED_FADE_MS). */
-#ai-level-ok {
+.level-ok {
     position: relative; flex: none; display: inline-grid; place-items: center;
     width: 28px; height: 28px; margin-top: -5px; padding: 0;
     border: 1px solid var(--border); border-radius: 5px; background: var(--inset); color: var(--text); cursor: pointer;
     opacity: 0; transform: scale(.6); pointer-events: none;
     transition: opacity .3s ease, transform .3s ease, background-color .15s ease, color .15s ease;
 }
-#ai-level-ok.saved { color: var(--ok); }
-#ai-level-ok > span { grid-area: 1 / 1; display: block; transition: opacity .2s ease, transform .25s ease; }
-#ai-level-ok svg { display: block; width: 16px; height: 16px; }
-#ai-level-ok .ok-check { opacity: 0; transform: scale(.6); }
-#ai-level-ok .ok-check path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .3s ease-out .1s; }
-#ai-level-ok.saved .ok-save { opacity: 0; transform: scale(.6) rotate(-12deg); }
-#ai-level-ok.saved .ok-check { opacity: 1; transform: none; }
-#ai-level-ok.saved .ok-check path { stroke-dashoffset: 0; }
-#ai-level-ok.shown { opacity: 1; transform: none; pointer-events: auto; }
-#ai-level-ok.saved { pointer-events: none; }
-#ai-level-ok:hover { background-color: var(--hover); color: #fff; }
-#ai-level-ok:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.level-ok.saved { color: var(--ok); }
+.level-ok > span { grid-area: 1 / 1; display: block; transition: opacity .2s ease, transform .25s ease; }
+.level-ok svg { display: block; width: 16px; height: 16px; }
+.level-ok .ok-check { opacity: 0; transform: scale(.6); }
+.level-ok .ok-check path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .3s ease-out .1s; }
+.level-ok.saved .ok-save { opacity: 0; transform: scale(.6) rotate(-12deg); }
+.level-ok.saved .ok-check { opacity: 1; transform: none; }
+.level-ok.saved .ok-check path { stroke-dashoffset: 0; }
+.level-ok.shown { opacity: 1; transform: none; pointer-events: auto; }
+.level-ok.saved { pointer-events: none; }
+.level-ok:hover { background-color: var(--hover); color: #fff; }
+.level-ok:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The cell is the tallest hint's height. A shorter one sits in its middle. */
 .ai-level-hints { display: grid; margin-top: 8px; }
 .ai-level-hint {
-    grid-area: 1 / 1; font-size: 11px; line-height: 1.35; color: var(--muted);
+    grid-area: 1 / 1; align-self: center; font-size: 11px; line-height: 1.35; color: var(--muted);
     opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility .2s ease;
 }
 .ai-level-hint.shown { opacity: 1; visibility: visible; }
-/* MAX is the joke. The shot and the boxes fade out and its message takes
-   their room in large type, from the hints' top (--max-top, popup_ai.js) to
-   the pane's bottom, so the pane keeps its height. */
-.ai-level-hint[data-level="4"] {
-    position: absolute; left: 16px; right: 16px; top: var(--max-top, 0); bottom: 10px;
-    display: flex; align-items: center; justify-content: center; text-align: center; text-wrap: balance;
-    color: var(--text); font-size: 22px; font-weight: 600; line-height: 1.4;
+/* HIGH's shot and boxes and MAX's line share one cell and cross-fade. On
+   MAX the shot and boxes leave the flow as they fade, so the pane takes the
+   shorter line's height (popup_ai.js follows it with TabBar.resize). */
+.ai-opts { position: relative; display: grid; }
+.ai-opts > * { grid-area: 1 / 1; }
+.ai-high { align-self: start; }
+.ai-high, .ai-max-info { transition: opacity .2s ease, visibility .2s ease; }
+/* Out of the flow on MAX, and cut to MAX's height once faded, so the taller
+   hidden block adds no scroll and leaves no empty room under the pane. */
+.ai-opts.ai-max .ai-high {
+    position: absolute; inset: 0; align-self: stretch; overflow: hidden;
+    transition: opacity .2s ease, visibility .2s ease, overflow 0s .2s allow-discrete;
 }
-/* Off the HIGH level the shot is dimmed. */
-.ai-shot-row, .ai-keep { transition: opacity .2s ease, visibility .2s ease; }
+.ai-max-info {
+    align-self: start; padding: 0 4px; font-size: 12px; line-height: 1.45;
+    opacity: 0; visibility: hidden;
+}
+/* MAX's line at the top of the room, under the level's hint: a round mark
+   in Low's blue on its left, High's name in High's orange. */
+.ai-max-info p { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
+.ai-max-mark {
+    flex: none; width: 14px; height: 14px; margin-top: 2px; border-radius: 50%;
+    background: #1a9fff; color: #1b2838; font: 800 10px/14px Arial, sans-serif; text-align: center;
+}
+.ai-max-high { color: #ff7a1a; font-weight: 700; }
+/* MAX's switches, on the edges the boxes of HIGH stand on. */
+.ai-max-info .ai-keep { margin: 6px -4px 0; }
+.ai-opts.ai-max .ai-high { opacity: 0; visibility: hidden; }
+.ai-opts.ai-max .ai-max-info { opacity: 1; visibility: visible; }
+/* Off HIGH and MAX the shot is dimmed. */
+.ai-shot-row { transition: opacity .2s ease, visibility .2s ease; }
 .ai-shot-row.ai-dim { opacity: .45; pointer-events: none; }
-.ai-max :is(.ai-shot-row, .ai-keep) { opacity: 0; visibility: hidden; pointer-events: none; }
 /* One rule per engine's thumb: a pseudo-element a browser does not know
    drops the whole rule. */
 @media (prefers-reduced-motion: reduce) {
-    .ai-level-tick, #ai-level-ok, .ai-level-hint, .ai-shot-row, .ai-keep { transition: none; }
-    #ai-level-ok > span, #ai-level-ok .ok-check path { transition: none; }
-    #ai-level::-webkit-slider-thumb { transition: none; }
-    #ai-level::-moz-range-thumb { transition: none; }
+    .ai-level-tick, .ai-level-ghost, .level-ok, .ai-level-hint, .ai-shot-row, .ai-high, .ai-opts.ai-max .ai-high, .ai-max-info { transition: none; }
+    .level-ok > span, .level-ok .ok-check path { transition: none; }
+    :is(#ai-level, #tags-level)::-webkit-slider-thumb { transition: none; }
+    :is(#ai-level, #tags-level)::-moz-range-thumb { transition: none; }
+}
+/* The Tags tab's glyph (ui/popup_markup.js TAG_GLYPH): a price tag drawn in
+   outline, filled in the level's colour (popup_tags.js sets data-level), as
+   the tag flags on store pages are (styles.css). */
+#tab-tags .tag-body { transition: fill .2s ease, stroke .2s ease; }
+#tab-tags[data-level="1"] .tag-body { fill: #1a9fff; stroke: #1a9fff; }
+#tab-tags[data-level="2"] .tag-body { fill: #e6d34a; stroke: #e6d34a; }
+#tab-tags[data-level="3"] .tag-body { fill: #e3261f; stroke: #e3261f; }
+#tab-tags:is([data-level="1"], [data-level="2"], [data-level="3"]) .tag-ico circle { fill: #1b2838; }
+/* The Tags tab: four segments for the level with High's save button, its
+   hint under them and its tips, the search with its suggestions, and the
+   picked tags as chips. The picked segment takes the level's colour. */
+#tags-tab-pane { position: relative; padding: 8px 16px 10px; }
+/* The level is the AI tab's slider on four ticks, Off to High. */
+#tags-tab-pane .ai-level { --steps: 3; }
+/* High's shot animation under the hint, dimmed off High (popup_ai.js's
+   toggle, with its name in the line). */
+.tags-shot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 8px 4px 0; font-size: 12px; transition: opacity .2s ease;
+}
+/* Off dims the depth, the search and the picked tags, and they take no input. */
+:is(.tags-shot, .tags-top, .tags-find, .tags-picked).tags-dim { opacity: .45; pointer-events: none; }
+/* The depth: the Tags tab's glyph five times, numbered by rank, inside its
+   line. Tags 1 to the depth filled light, one colour at every level. The one
+   under the pointer previews: the tags it adds half filled, the ones it
+   drops faded. */
+/* A line too long for the panel moves its words after the tags, or the tags
+   too, to a second line whole. */
+.tags-top {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px;
+    margin: 8px 4px 0; font-size: 12px; transition: opacity .2s ease;
+}
+.tags-depth { display: flex; flex: none; gap: 2px; }
+.tags-depth-opt {
+    display: block; padding: 1px; border: 0; border-radius: 5px; background: none;
+    color: var(--muted); font-family: inherit; cursor: pointer;
+}
+.tags-depth-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.tags-depth-opt svg { display: block; overflow: visible; }
+.tags-depth-opt .tag-body {
+    fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round;
+    transition: fill .2s ease, stroke .2s ease, opacity .2s ease;
+}
+.tags-depth-opt :is(circle, text) { fill: currentColor; transition: fill .2s ease; }
+.tags-depth-opt text { font-size: 7.4px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.tags-depth-opt.on .tag-body { fill: var(--text); stroke: var(--text); }
+.tags-depth-opt.on :is(circle, text) { fill: #1b2838; }
+.tags-depth-opt.pv .tag-body { fill: rgba(199, 213, 224, .28); stroke: var(--text); }
+.tags-depth-opt.pv :is(circle, text) { fill: #fff; }
+.tags-depth-opt.pv-off .tag-body { opacity: .4; }
+/* Under the level's layer, so a level's tip covers the search. Over it only
+   while the suggestions open up over the level. */
+.tags-find { position: relative; margin: 8px 4px 0; padding-top: 8px; border-top: 1px solid var(--border); transition: opacity .2s ease; }
+.tags-find:has(> .tags-suggest:not([hidden])) { z-index: 3; }
+#tags-search {
+    box-sizing: border-box; width: 100%; height: 28px; padding: 0 9px;
+    background: var(--chip); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    font-size: 12px; font-family: inherit; outline: none;
+}
+#tags-search:focus { border-color: var(--accent); }
+#tags-search::placeholder { color: var(--muted); opacity: 1; }
+#tags-search:disabled { opacity: .55; }
+/* The suggestions open up over the panel from the search's top edge (4px
+   above it, the search 8px down the box), so the panel keeps its height and
+   gets no scroll. */
+.tags-suggest {
+    position: absolute; left: 0; right: 0; bottom: calc(100% - 4px);
+    margin: 0; padding: 2px; list-style: none;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--menu);
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, .45);
+    animation: tags-suggest-in .14s ease-out;
+}
+@keyframes tags-suggest-in { from { opacity: 0; transform: translateY(4px); } }
+.tags-opt { padding: 4px 8px; border-radius: 4px; font-size: 12px; color: var(--text); cursor: pointer; }
+.tags-opt:hover, .tags-opt.active { background: var(--selected); }
+/* A tag the account already excludes on Steam: greyed, its tip above the row
+   (the search field is below), after the usual dwell or at once on a click or Enter. */
+.tags-opt.tags-have { position: relative; color: var(--muted); cursor: default; }
+/* A tag already picked: greyed a little, a click blinks its chip. */
+.tags-opt.tags-added { color: #b4bcc4; }
+.tags-opt:is(.tags-have, .tags-added):is(:hover, .active) { background: var(--hover); }
+.tags-have-tip { left: 4px; bottom: calc(100% + 2px); width: max-content; max-width: calc(100% - 8px); white-space: normal; }
+.tags-have:hover .tags-have-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
+.tags-have.tip-on .tags-have-tip { visibility: visible; opacity: 1; transition-delay: 0s; }
+/* The list's one row when no tag matches. */
+.tags-nomatch { padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: default; }
+/* The chips wrap and never scroll. Each takes at most half a row, so five
+   take at most three rows and the widest five of every language fit the
+   window (popup-height.spec.js). A cut name shows in full in .tags-chip-tip. */
+.tags-picked {
+    display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 4px 0; padding: 0; list-style: none; transition: opacity .2s ease;
+}
+.tags-picked:empty { display: none; }
+.tags-chip {
+    display: inline-flex; align-items: center; gap: 2px; max-width: calc(50% - 2px); min-width: 0;
+    padding: 0 2px 0 8px; height: 22px; border-radius: 11px;
+    background: var(--selected); color: var(--text); font-size: 11px; font-weight: 600;
+}
+/* Blinked twice when its tag is chosen again in the search. */
+.tags-chip.blink { animation: tags-chip-blink .9s ease-in-out; }
+@keyframes tags-chip-blink {
+    0%, 33%, 66%, 100% { background: var(--selected); box-shadow: none; }
+    16%, 50% { background: var(--accent); box-shadow: 0 0 0 2px rgba(69, 161, 250, .35); }
+}
+.tags-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tags-chip-x {
+    flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0;
+    border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer;
+}
+.tags-chip-x:hover { background: var(--hover); color: #fff; }
+.tags-chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.tags-chip-x svg { display: block; }
+.tags-none { margin: 8px 4px 0; font-size: 11px; color: var(--muted); }
+/* Placed over the hovered chip by popup_tags.js. */
+.tags-chip-tip { top: 0; left: 0; width: max-content; max-width: calc(100% - 32px); white-space: normal; }
+.tags-chip-tip.on { visibility: visible; opacity: 1; transition-delay: .4s; }
+.tags-none[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+    #tab-tags .tag-body, .tags-shot, .tags-top, .tags-find, .tags-picked, .tags-depth-opt :is(.tag-body, circle, text) { transition: none; }
+    .tags-suggest { animation: none; }
 }
 /* The shot, under the level: one row of thumbnails, a small dark capsule
    each with its mark, as radios. The picked one has the accent frame, its
    name stands by the caption. The emoji come from the system's emoji font. */
-.ai-shot-row { padding: 2px 4px 4px; font-size: 12px; }
+.ai-shot-row { padding: 2px 4px 0; font-size: 12px; }
 .ai-shot-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
 #ai-shot-name { color: var(--muted); font-size: 11px; }
 /* The animation's toggle at the line's right end, small enough to keep the
@@ -1320,7 +1691,9 @@ select option { background: var(--menu); color: #fff; }
     @starting-style { .ai-emoji-grid.open { transform: none; } }
 }
 .ai-keep { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
-@media (prefers-reduced-motion: reduce) { .ai-shot-pic, .ai-shots, .ai-shot-tip, .ai-opt-tip { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ai-shot-pic, .ai-shots, .ai-shot-tip, .ai-opt-tip, .ai-check-tip { transition: none; } }
+/* No fade, the 2 s wait stays. */
+@media (prefers-reduced-motion: reduce) { .ai-level-tip { transition-duration: 0s; } }
 .list-title { font-size: 11px; font-weight: 700; color: var(--muted); padding: 0 4px 4px; }
 .list-row {
     display: flex; align-items: center; gap: 8px; min-height: 24px;
@@ -1354,30 +1727,31 @@ select option { background: var(--menu); color: #fff; }
 .list-name.has-tip:hover + .list-tip,
 .list-row:has(.list-add:focus-visible) .list-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
 /* A list run to its end at an older version of it (ListPanes _dot): a blue
-   dot right after its name, a button whose name is its tip. It grows in as it
-   fades in, with the row, and shrinks as it fades out (ListPanes _foldDot).
-   Its negative margin takes back the row's gap, so it sits by the name's end
-   and gives its whole room back as it shrinks. The tip shows over the row,
-   or under it on the block's top rows (.below), inside the drawer. */
+   dot right after its name, a picture with a tip. It grows in as it fades in,
+   with the row, and shrinks as it fades out (ListPanes _foldDot). Its
+   negative margin takes back the row's gap, so it sits by the name's end and
+   gives its whole room back as it shrinks. The tip shows on hover and in the
+   + button's keyboard focus, over the row, or under it on the block's top
+   rows and under the row's own tip (.below), inside the drawer. */
 .list-row:has(.list-dot) { position: relative; }
 .list-row:has(> .list-dot) > :is(.list-name, .list-namebox) { flex: 0 1 auto; }
 .list-dot {
-    flex: none; width: 16px; height: 20px; margin: 0 auto 0 -8px; padding: 0;
+    flex: none; width: 16px; height: 20px; margin: 0 auto 0 -8px;
     display: inline-flex; align-items: center; justify-content: center;
-    background: none; border: none; border-radius: 5px; cursor: pointer; font-family: inherit;
 }
+.list-dot:has(.list-dot-tip) { cursor: help; }
 .list-dot-in { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: ilap-dot-in .2s ease-out; }
 .list-dot.kept .list-dot-in { animation: none; }
 @keyframes ilap-dot-in { from { opacity: 0; transform: scale(0); } }
 @keyframes ilap-dot-fade { from { opacity: 0; } }
-.list-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .list-dot.leaving { pointer-events: none; }
 .list-dot-tip {
     bottom: 100%; left: 8px; margin-bottom: 2px;
     width: max-content; max-width: 200px; text-align: left; white-space: normal;
 }
 .list-dot-tip.below { bottom: auto; top: 100%; margin: 2px 0 0; }
-.list-dot:is(:hover, :focus-visible):not(.leaving) .list-dot-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
+.list-dot:hover:not(.leaving) .list-dot-tip,
+.list-row:has(.list-add:focus-visible) > .list-dot:not(.leaving) .list-dot-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
 @media (prefers-reduced-motion: reduce) { .list-dot-in { animation-name: ilap-dot-fade; } }
 .list-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .list-state { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; padding-right: 4px; }
@@ -1406,6 +1780,33 @@ select option { background: var(--menu); color: #fff; }
 .list-add:not([disabled]):hover { background-color: var(--hover); color: #fff; }
 .list-add[disabled] { opacity: .35; cursor: default; }
 .list-add:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A list's ⟳ (ListPanes _autoBtn), before its + or state. Off, it keeps its
+   room and fades in on the row's hover and in the keyboard's focus. On, it
+   stays in sight in the accent. Its tip shows over the row from its right end,
+   or under it on the top rows (ListPanes _placeTip), inside the drawer. */
+.list-row:has(.list-auto) { position: relative; }
+.list-auto {
+    flex-shrink: 0; width: 20px; height: 24px; margin-right: -6px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: none; border: none; border-radius: 6px; cursor: pointer;
+    color: var(--muted); opacity: 0;
+    transition: opacity .15s ease, background-color .15s ease, color .15s ease;
+}
+.list-row:hover > .list-auto:not([disabled]), .list-auto:focus-visible { opacity: 1; }
+.list-auto.on { color: var(--accent); opacity: 1; }
+.list-auto:not([disabled]):hover { background-color: var(--hover); color: #fff; }
+.list-auto[disabled] { cursor: default; }
+.list-auto.on[disabled] { opacity: .35; }
+.list-auto:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.list-auto svg { display: block; }
+.list-auto-tip {
+    bottom: 100%; right: 4px; margin-bottom: 2px;
+    width: max-content; max-width: 200px; text-align: left; white-space: normal;
+}
+.list-auto-tip.below { bottom: auto; top: 100%; margin: 2px 0 0; }
+.list-auto:hover + .list-auto-tip,
+.list-auto:focus-visible + .list-auto-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
+@media (prefers-reduced-motion: reduce) { .list-auto { transition: none; } }
 /* It opens its own height as it fades in: the drawer's block grows by it. */
 .list-msg { font-size: 11px; color: var(--warn); padding: 6px 4px 0; overflow: hidden; animation: ilap-msg-in .2s ease-out; }
 @keyframes ilap-msg-in { from { opacity: 0; max-height: 0; padding-top: 0; } to { max-height: 6em; } }
@@ -1420,8 +1821,8 @@ select option { background: var(--menu); color: #fff; }
     transform-origin: 0 0; pointer-events: none; white-space: nowrap;
 }
 
-/* The language tab's pane (popup_settings.js langGrid): every language by
-   its own name, two to a row. */
+/* The language page (popup_settings.js langGrid): every language by its
+   own name, two to a row. */
 #lang-pane { padding: 8px 12px 10px; }
 .lang-grid { display: grid; grid-template-columns: auto auto; gap: 1px 6px; }
 .lang-opt {
@@ -1463,19 +1864,28 @@ select option { background: var(--menu); color: #fff; }
 /* A job that is actually running: a broad white sheen sweeps across its strip,
    under the content, so the work shows at a glance. The strip itself stands
    out a little: lit from the top, shaded at the bottom, with a lit top edge
-   and a soft drop shadow. The base fill is the bottom layer, so the strip
-   keeps its colour between sweeps. The 2.4s is SHEEN_MS in popup_queue.js,
-   which phase-locks the sweep across re-renders. */
+   and a soft drop shadow. The 2.4s is SHEEN_MS in popup_queue_rows.js, which
+   phase-locks the sweep across re-renders (the strip's animation-delay). */
 .queue-job.running {
     background:
-        linear-gradient(100deg, transparent 28%, rgba(255, 255, 255, .07) 40%, rgba(255, 255, 255, .19) 50%, rgba(255, 255, 255, .07) 60%, transparent 72%) 0 0 / 300% 100% no-repeat,
         linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, .18)),
         var(--strip);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), inset 0 -1px 0 rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .35);
-    animation: ilap-job-sheen 2.4s linear infinite;
 }
-@keyframes ilap-job-sheen { from { background-position: 100% 0, 0 0, 0 0; } to { background-position: 0% 0, 0 0, 0 0; } }
-@media (prefers-reduced-motion: reduce) { .queue-job.running { animation: none; } }
+/* The sheen moves by transform on a layer of its own, so a sweep repaints
+   nothing. The line is positioned to paint over it, and the strip stays out
+   of any stacking context, so its tooltips still rise over the next strip. */
+.queue-job-line { position: relative; }
+.queue-job:not(.running) .queue-job-sheen { display: none; }
+.queue-job-sheen { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; animation-delay: inherit; }
+.queue-job-sheen::before {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 300%;
+    background: linear-gradient(100deg, transparent 28%, rgba(255, 255, 255, .07) 40%, rgba(255, 255, 255, .19) 50%, rgba(255, 255, 255, .07) 60%, transparent 72%);
+    animation: ilap-job-sheen 2.4s linear infinite;
+    animation-delay: inherit;
+}
+@keyframes ilap-job-sheen { from { transform: translateX(-66.667%); } to { transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) { .queue-job-sheen::before { animation: none; } }
 /* Hover lightens a strip's base fill a little, fading in, running or not. */
 .queue-job { transition: background-color .4s ease; }
 .queue-job:hover, .queue-job.running:hover { background-color: #1e2c3b; }
@@ -1493,6 +1903,10 @@ select option { background: var(--menu); color: #fff; }
 /* The name takes the room the status word leaves, cut with an ellipsis. */
 .queue-job-namebox { position: relative; flex: 1 1 auto; min-width: 0; }
 .queue-job-name { display: block; font-size: 13px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A list run's +N / −M stays whole after its name, which is cut instead. */
+.queue-job-name:has(.queue-job-tail) { display: flex; }
+.queue-job-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.queue-job-tail { flex: none; white-space: pre; }
 /* The whole name over the cut one, in the same type, on hover of a cut name. */
 .queue-name-full {
     max-width: 250px;
@@ -1535,7 +1949,8 @@ select option { background: var(--menu); color: #fff; }
     background: none; color: var(--text); border: none; border-radius: 6px;
     transition: background-color .15s ease, color .15s ease;
 }
-.queue-act:not([disabled]):not(.is-confirm):not(.is-cancel):hover { background-color: var(--hover); }
+/* Under :where(), so this fill weighs less than the coloured ones below. */
+.queue-act:not(:where([disabled], [aria-disabled="true"], .is-confirm, .is-cancel)):hover { background-color: var(--hover); }
 /* The key shows the action a click takes: a quiet grey ⏸ on a job that goes,
    a ▶ waiting on a paused one. Hover fills either with its colour (yellow,
    green) under a dark glyph. */
@@ -1547,7 +1962,7 @@ select option { background: var(--menu); color: #fff; }
 /* Hover = filled colour: play→green, pause→yellow, delete→the panel's red (--danger). */
 .queue-act.is-play:not([disabled]):hover { background-color: var(--ok); color: #0c1a07; }
 .queue-act.is-pause:not([disabled]):hover { background-color: #f7b500; color: #1a1300; }
-.queue-act-del:hover { background-color: var(--danger); color: #fff; }
+.queue-act-del:not([aria-disabled="true"]):hover { background-color: var(--danger); color: #fff; }
 /* Remove asks first: ✓ removes (red, like Remove), ✕ keeps the job (green). Both pop
    in over the two buttons they replace, as bare bold marks with no key under
    them; hover only brightens the mark. */
@@ -1566,6 +1981,15 @@ select option { background: var(--menu); color: #fff; }
    skip [disabled] via :not() instead of being overridden here, so the dead
    button's look doesn't depend on rule order. */
 .queue-act[disabled] { opacity: .35; cursor: default; }
+/* Remove locked on a job the AI tab's MAX queued (popup_queue_rows.js), with
+   a small no-entry cursor of our own: the system one comes out huge. */
+.queue-act[aria-disabled="true"] {
+    opacity: .35;
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cg fill='none'%3E%3Ccircle cx='8' cy='8' r='5.5' stroke='%23fff' stroke-width='4'/%3E%3Cpath d='M4.1 11.9 11.9 4.1' stroke='%23fff' stroke-width='4'/%3E%3Ccircle cx='8' cy='8' r='5.5' stroke='%23000' stroke-width='2'/%3E%3Cpath d='M4.1 11.9 11.9 4.1' stroke='%23000' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E") 8 8, not-allowed;
+}
+/* Its tip (QueueManager._lockTip), placed by script in the drawer. */
+.queue-lock-tip { width: max-content; max-width: 220px; }
+.queue-lock-tip.is-on { visibility: visible; opacity: 1; transition-delay: .4s; }
 
 /* === THE TOOLBAR POPUP'S STRIPS (1.3.5) === */
 /* popup_queue.js _strip: one slim strip per job, all on one line, so three

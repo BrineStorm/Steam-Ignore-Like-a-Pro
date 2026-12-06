@@ -58,16 +58,18 @@ test.describe('reduced motion', () => {
         await page.locator('.ilap-launcher').click();
         await expect(page.locator('.ilap-panel')).toHaveClass(/open/);
         expect(await moving(page), 'the panel opened').toEqual([]);
-        for (const tab of ['ai', 'lang', 'settings']) {
-            await page.locator('#tab-' + tab).click();
-            expect(await moving(page), `the ${tab} tab`).toEqual([]);
+        await page.locator('#tab-ai').click();
+        expect(await moving(page), 'the AI tab').toEqual([]);
+        for (const sel of ['#settings-btn', '#set-tab-lang', '#set-tab-gen', '#settings-back']) {
+            await page.locator(sel).click();
+            expect(await moving(page), sel).toEqual([]);
         }
-        await page.locator('#tab-settings').click();
+        await page.locator('#tab-ai').click();
         await page.locator('#lists-btn').click();
         await expect(page.locator('#lists-drawer')).toHaveClass(/open/);
         expect(await moving(page), 'the lists').toEqual([]);
-        await page.locator('#ai-pane .ai-year').click();
-        expect(await moving(page), 'the year list').toEqual([]);
+        await page.locator('#ai-pane .folder-row').click();
+        expect(await moving(page), 'the AI folder').toEqual([]);
         await page.locator('#queue-btn').click();
         await expect(page.locator('#queue-drawer')).toHaveClass(/open/);
         expect(await moving(page), 'the queue').toEqual([]);

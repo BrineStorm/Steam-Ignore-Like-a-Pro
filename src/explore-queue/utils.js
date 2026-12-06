@@ -98,6 +98,28 @@
         }
     }
 
+    // The Tags tab's verdict on the queue's game, which overrides its reviews
+    // only on the tab's HIGH level: the tags of the picked ones, and of the
+    // tags Steam's store preferences exclude, among its first `top` tags.
+    //   readOptions() → Promise<{ high, ids, top }>
+    //   pageTags()    → the page's tags, [{ id, name }] in vote order
+    //   matched(tags, ids, top) → the wanted ones among the first `top` (src/page-tags.js)
+    class TagVerdict {
+        constructor(deps) {
+            for (const fn of ['readOptions', 'pageTags', 'matched']) {
+                if (typeof deps[fn] !== 'function') throw new TypeError('[ILAP] TagVerdict needs deps.' + fn);
+            }
+            this.d = deps;
+        }
+
+        // The matched tags, [] for none or below HIGH.
+        async tagsOf() {
+            const { high, ids, top } = await this.d.readOptions();
+            if (!high || !ids.length) return [];
+            return this.d.matched(this.d.pageTags(), ids, top);
+        }
+    }
+
     class ReviewAnalyzer {
         // DOM read: returns one entry per review row that has both a status span and a bracketed count.
         static getRowSummaries() {
@@ -333,6 +355,7 @@
     window.ILAP.Explore.Analyzer = ReviewAnalyzer;
     window.ILAP.Explore.DecisionEngine = DecisionEngine;
     window.ILAP.Explore.AiVerdict = AiVerdict;
+    window.ILAP.Explore.TagVerdict = TagVerdict;
     window.ILAP.Explore.NavigationGuard = NavigationGuard;
     window.ILAP.Explore.QueueSettings = QueueSettings;
     window.ILAP.Explore.RunLedger = RunLedger;

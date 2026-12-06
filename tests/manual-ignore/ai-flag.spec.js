@@ -21,13 +21,11 @@ const ALL = new Set(Object.values(DATA.ai).flat().map(Number));
 const TRANSLATION = DATA.aikeep.translation.map(Number);
 const INGAME = DATA.aikeep.ingame.map(Number);
 const KEPT = new Set(TRANSLATION.concat(INGAME));
-const MANUAL = (DATA.aimanual || []).map(Number);
 // An AI game of each kind the flag names.
 const REMOVED = (DATA.airemoved || []).map(Number);
-const PLAIN_AI = [...ALL].filter(a => !KEPT.has(a) && !MANUAL.includes(a) && !REMOVED.includes(a)).map(String);
+const PLAIN_AI = [...ALL].filter(a => !KEPT.has(a) && !REMOVED.includes(a)).map(String);
 const TR = TRANSLATION.filter(a => ALL.has(a) && !INGAME.includes(a) && !REMOVED.includes(a)).map(String);
 const IG = INGAME.filter(a => ALL.has(a) && !REMOVED.includes(a)).map(String);
-const BY_HAND = MANUAL.filter(a => ALL.has(a)).map(String);
 // Portal 2, no AI disclosure.
 const PLAIN = '620';
 if (ALL.has(Number(PLAIN))) throw new Error('620 is in the AI lists, pick another plain game');
@@ -87,7 +85,7 @@ test.describe('Manual Ignore — the AI flag next to Steam\'s own flags', () => 
 
     test('each AI capsule gets one flag where Steam puts its own, naming the AI use; a plain game gets none', async ({ page, context }) => {
         const [ai] = PLAIN_AI;
-        await serve(context, row(ai) + row(TR[0]) + row(IG[0]) + row(BY_HAND[0]) + row(PLAIN) + row(PLAIN_AI[1], { owned: true }));
+        await serve(context, row(ai) + row(TR[0]) + row(IG[0]) + row(PLAIN) + row(PLAIN_AI[1], { owned: true }));
         await setExtensionStorage(context, { ilap_ai_level: 1, ilap_lang: 'en' });
         await page.goto(PAGE);
         await waitForContentScript(page);
@@ -99,9 +97,6 @@ test.describe('Manual Ignore — the AI flag next to Steam\'s own flags', () => 
         await expect(flagOf(page, TR[0])).toHaveText(/^AI · \S/);
         await expect(flagOf(page, IG[0])).toHaveAttribute('data-kind', 'ingame');
         await expect(flagOf(page, IG[0])).toHaveText(/^AI · \S/);
-        // A game the lists mark by hand (aimanual) looks like any AI game here.
-        await expect(flagOf(page, BY_HAND[0])).toHaveAttribute('data-kind', 'ai');
-        await expect(flagOf(page, BY_HAND[0])).toHaveText('AI');
         await expect(page.locator(`.ilap-ai-flagbox[data-ilap-appid="${PLAIN}"]`)).toHaveCount(0);
         // Uppercase as Steam's flags, from the words in the dictionary.
         expect(await flagOf(page, TR[0]).evaluate(el => getComputedStyle(el).textTransform)).toBe('uppercase');
@@ -252,15 +247,55 @@ test.describe('Manual Ignore — the AI flag next to Steam\'s own flags', () => 
         expect(Math.round((await rectOf(flagOf(page, inRow))).height)).toBe(18);
         expect(Math.round((await rectOf(flagOf(page, inCap))).height)).toBe(Math.round(176 * 0.14));
 
-        // The slider's colours: Low blue, Medium yellow. High, which would queue
-        // the games, is read off the page's level mark alone.
+        // The slider's colours: Low blue, Medium yellow, High orange, Max red.
+        // High and Max, which would queue the games, are read off the page's
+        // level mark alone.
         const look = () => flagOf(page, inCap).evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]);
         await expect.poll(look).toEqual(['rgb(26, 159, 255)', 'rgb(17, 17, 17)']);
         await setExtensionStorage(context, { ilap_ai_level: 2 });
-        await expect.poll(look).toEqual(['rgb(255, 210, 26)', 'rgb(17, 17, 17)']);
+        await expect.poll(look).toEqual(['rgb(230, 211, 74)', 'rgb(17, 17, 17)']);
         await page.evaluate(() => { document.documentElement.dataset.ilapAiLevel = '3'; });
+        await expect.poll(look).toEqual(['rgb(255, 122, 26)', 'rgb(17, 17, 17)']);
+        await page.evaluate(() => { document.documentElement.dataset.ilapAiLevel = '4'; });
         await expect.poll(look).toEqual(['rgb(227, 38, 31)', 'rgb(255, 255, 255)']);
     });
+
+    // A /tags/ page capsule as Steam's React serves it, and the hover preview
+    // Steam mounts inside the same block (a larger copy of the game's link in a
+    // float with inline z-index, left and top), dropped once the pointer leaves.
+    for (const level of [1, 2]) {
+        test(`level ${level}: Steam's hover preview leaves the capsule's own flag${level === 2 ? ' and blur' : ''}, also hovered back and forth`, async ({ page, context }) => {
+            const appid = PLAIN_AI[10];
+            const href = `https://store.steampowered.com/app/${appid}/Game/`;
+            await serve(context, '<div data-key="hover div" style="position:relative;width:300px;height:140px;margin:60px">'
+                + `<div class="cap_CapsuleImageCtn" style="position:relative;width:300px;height:140px"><a href="${href}" style="display:block">`
+                + `<img src="https://ilaptest.invalid/cap/${appid}.png" width="300" height="140" alt=""></a></div></div>`);
+            await setExtensionStorage(context, { ilap_ai_level: level, ilap_lang: 'en' });
+            await page.goto(PAGE);
+            await waitForContentScript(page);
+
+            const capFlag = page.locator(`.cap_CapsuleImageCtn > .ilap-ai-flagbox[data-ilap-appid="${appid}"]`);
+            const capBlur = page.locator('.cap_CapsuleImageCtn .ilap-ai-blur');
+            await expect(capFlag).toHaveCount(1);
+            if (level === 2) await expect(capBlur).not.toHaveCount(0);
+            for (let i = 0; i < 3; i++) {
+                await page.evaluate((h) => {
+                    document.querySelector('[data-key="hover div"]').insertAdjacentHTML('beforeend',
+                        '<div class="preview" style="position:absolute;z-index:20;left:-40px;top:-30px;width:420px">'
+                        + `<div class="pv_CapsuleImageCtn" style="position:relative;width:420px;height:236px"><a href="${h}" style="display:block">`
+                        + '<img src="https://ilaptest.invalid/pv.png" width="420" height="236" alt=""></a></div></div>');
+                }, href);
+                await page.waitForTimeout(500);   // a scan after the mutation
+                await expect(capFlag).toHaveCount(1);
+                await expect(capFlag).toHaveCSS('opacity', '1');
+                if (level === 2) await expect(capBlur).not.toHaveCount(0);
+                await page.evaluate(() => document.querySelector('.preview').remove());
+                await page.waitForTimeout(500);
+                await expect(capFlag).toHaveCount(1);
+                await expect(capFlag).toHaveCSS('opacity', '1');
+            }
+        });
+    }
 
     test('with reduced motion the flag comes with no animation', async ({ page, context }) => {
         const appid = PLAIN_AI[6];

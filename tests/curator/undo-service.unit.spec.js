@@ -51,6 +51,7 @@ function makeLog(ILAP, entries) {
         getLog: async () => entries,
         snapshotLastN: ILAP.IgnoreLog.snapshotLastN,
         snapshotSince: ILAP.IgnoreLog.snapshotSince,
+        followersOf: ILAP.IgnoreLog.followersOf,
     };
 }
 
@@ -77,6 +78,24 @@ test.describe('UndoService (unit)', () => {
         expect(job.total).toBe(2);
         expect(job.snapshotTs).toBeGreaterThanOrEqual(before);
         expect(job.scope).toEqual({ n: 10 });         // what was asked, for the job's name
+    });
+
+    test('each game of the snapshot takes off the DLCs the log has following it', async () => {
+        const ILAP = loadModules();
+        const store = makeStore([]);
+        const log = makeLog(ILAP, [
+            e('1', 10), e('20', 11, { dlcOf: '1' }), e('21', 11, { dlcOf: '1' }), e('22', 11, { dlcOf: '1' }),
+            e('2', 20), e('30', 21, { dlcOf: '2', undoneAt: 25 }),
+            // 21 swiped on its own since: it is the user's now.
+            e('21', 30),
+            // 22 refused later: a skip changes nothing on Steam.
+            e('22', 31, { skipped: 'failed' }),
+        ]);
+        const svc = new ILAP.UndoService({ store, log, maxJobs: 3 });
+        expect(await svc.stageLastN(10)).toEqual({ kind: 'added', total: 5 });
+        const job = store.queue[0];
+        expect(store.lists[job.id]).toEqual(['21', '2', '1', store.followerItem('20', '1'), store.followerItem('22', '1')]);
+        expect(job.total).toBe(5);
     });
 
     test('stageLastN clamps to what the log holds', async () => {

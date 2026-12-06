@@ -166,7 +166,8 @@ async function getExtensionStorage(context, keys = null) {
 // menu-at-press card (App._hintMenuAtPress). It stays 12 s, stacks with the
 // card a spec asserts on (`.ilap-toast` then matches two) and sits over the
 // bottom-right rows. The cancel that raises it is pinned by
-// bindings.unit.spec.js.
+// bindings.unit.spec.js. Chromium on Linux and macOS (the WSL run) fires the
+// menu at mouse-down too, so it keeps the key there as well.
 async function clearExtensionStorage(context) {
     if (isFirefoxContext(context)) {
         const page = await getBridgePage(context);
@@ -176,6 +177,9 @@ async function clearExtensionStorage(context) {
     }
     const sw = await getServiceWorker(context);
     await sw.evaluate(() => new Promise((resolve) => chrome.storage.local.clear(resolve)));
+    if (process.platform !== 'win32') {
+        await sw.evaluate(() => new Promise((resolve) => chrome.storage.local.set({ ilap_press_menu_hint: true }, resolve)));
+    }
 }
 
 function popupUrl(extensionId) {

@@ -42,10 +42,13 @@
         // catch for the same reason (serialChain hands the CALLER its rejection).
         // What rejects in practice is an extension update — this page's script
         // keeps running with no storage behind it — and one unhandled rejection
-        // per ignore is all it would produce.
+        // per ignore is all it would produce. The game's DLCs follow it
+        // once its log entry is in (src/dlc.js).
         const statsAdapter = { save: (name, appid) => {
             window.ILAP.saveStats(name, window.ILAP.StatsLogic.SOURCE.EQ, appid);
+            const ts = Date.now();
             window.ILAP.IgnoreLog.append({ appid, name, source: 'eq' })
+                .then(() => window.ILAP.Dlc.follow(appid, name, ts))
                 .catch((e) => console.warn('[ILAP] ignore-log append failed:', e));
         } };
         const nameExtractorAdapter = { get: (appid, el) => window.ILAP.getGameName(appid, el) };
@@ -56,19 +59,42 @@
             return window.ILAP.isWishlisted(appid);
         } };
 
+        // The games the user un-ignored by hand on a badge, which neither
+        // switch ignores again (presets.js AI_SPARED_KEY).
+        const byHandAdapter = { has: (appid) => new Promise((resolve, reject) => {
+            const key = window.ILAP.AI_SPARED_KEY;
+            chrome.storage.local.get(key, (d) => {
+                if (chrome.runtime.lastError) { reject(new Error(chrome.runtime.lastError.message)); return; }
+                resolve(Array.isArray(d[key]) && d[key].map(String).includes(String(appid)));
+            });
+        }) };
+
         const Settings = window.ILAP.Settings;
         const aiVerdict = new Explore.AiVerdict({
             readOptions: () => new Promise(resolve => {
                 const K = Settings.KEYS;
-                chrome.storage.local.get([K.AI_LEVEL, K.AI_KEEP_TRANSLATION, K.AI_KEEP_INGAME], (d) => resolve({
-                    high: Settings.normalizeAiLevel(d[K.AI_LEVEL]) === Settings.AI_LEVELS.HIGH,
-                    keep: { translation: d[K.AI_KEEP_TRANSLATION] === true, ingame: d[K.AI_KEEP_INGAME] === true },
+                chrome.storage.local.get([K.AI_LEVEL, ...Object.values(Settings.AI_KEEP_KEYS)], (d) => resolve({
+                    high: Settings.normalizeAiLevel(d[K.AI_LEVEL]) >= Settings.AI_LEVELS.HIGH,
+                    keep: Settings.aiKeepOf(d),
                 }));
             }),
             aiGames: (keep) => window.ILAP.loadPresets().then(data => window.ILAP.aiGames(data, keep)),
             disclosure: () => Explore.Context.getAiDisclosure(),
             nameOf: (appid) => window.ILAP.getGameName(appid, Explore.Context.getGameContainer()),
             rules: window.ILAP.AiDisclosure,
+        });
+        const tagVerdict = new Explore.TagVerdict({
+            readOptions: () => new Promise(resolve => {
+                const K = Settings.KEYS;
+                chrome.storage.local.get([K.TAG_LEVEL, K.TAG_IDS, K.TAG_TOP, K.TAG_EXCLUDED], (d) => resolve({
+                    high: Settings.normalizeTagLevel(d[K.TAG_LEVEL]) >= Settings.AI_LEVELS.HIGH,
+                    ids: Settings.normalizeTagIds(d[K.TAG_IDS])
+                        .concat(Array.isArray(d[K.TAG_EXCLUDED]) ? d[K.TAG_EXCLUDED] : []),
+                    top: Settings.normalizeTagTop(d[K.TAG_TOP]),
+                }));
+            }),
+            pageTags: () => window.ILAP.PageTags.read(document),
+            matched: window.ILAP.PageTags.matched,
         });
 
         // 6. Automator DI Assembly
@@ -87,7 +113,9 @@
             notice: window.ILAP.AutomationNotice,
             runs: runs,
             wishlist: wishlistAdapter,
-            ai: aiVerdict
+            ai: aiVerdict,
+            tags: tagVerdict,
+            byHand: byHandAdapter
         });
 
         // 7. Run

@@ -41,6 +41,7 @@ function loadStoreWithChrome(initial) {
     const clone = (v) => JSON.parse(JSON.stringify(v));
     const norm = (keys) => (Array.isArray(keys) ? keys : [keys]);
     let data = clone(initial || {});
+    const sets = [];    // the keys of each set, in order
     const local = {
         get: (keys, cb) => setTimeout(() => {
             const out = {};
@@ -48,6 +49,7 @@ function loadStoreWithChrome(initial) {
             cb(out);
         }, 0),
         set: (obj, cb) => setTimeout(() => {
+            sets.push(Object.keys(obj).sort());
             for (const k of Object.keys(obj)) data[k] = clone(obj[k]);
             if (cb) cb();
         }, 0),
@@ -62,7 +64,7 @@ function loadStoreWithChrome(initial) {
     vm.runInContext(code, sandbox);
     // What a finished job leaves behind (src/curator/done-marks.js), on the same storage.
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'curator', 'done-marks.js'), 'utf8'), sandbox);
-    return { Store: sandbox.window.ILAP.Curator.Store, Marks: sandbox.window.ILAP.Curator.DoneMarks, data: () => data };
+    return { Store: sandbox.window.ILAP.Curator.Store, Marks: sandbox.window.ILAP.Curator.DoneMarks, data: () => data, sets };
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -317,6 +319,20 @@ test.describe('Curator storage — serialized queue writes (unit)', () => {
         expect(data().ilap_curator_owned_j1).toBeUndefined();
         expect(await Store.removeIfDrained('j2', 1)).toBe(true);
         expect(data().ilap_curator_owned_j2).toBeUndefined();
+    });
+
+    test('removeIfDrained writes `also` in the same set as the removal, and only when the job goes', async () => {
+        // A list's done mark: a feeder reading between two writes would see the
+        // list neither queued nor done and stage it again.
+        const job = { id: 'jp', type: 'preset', presetKey: 'vr', presetRev: 'r2', appids: ['10'], status: 'pending' };
+        const { Store, Marks, data, sets } = loadStoreWithChrome({ ilap_curator_queue: [job] });
+        const also = () => Marks.presetDoneWrite(job);
+        expect(await Store.removeIfDrained('jp', 0, job, also)).toBe(false);
+        expect('ilap_preset_done_vr' in data()).toBe(false);
+        expect(await Store.removeIfDrained('jp', 1, job, also)).toBe(true);
+        expect(sets).toEqual([['ilap_curator_queue', 'ilap_preset_done_vr']]);
+        expect(data().ilap_preset_done_vr).toBe('r2');
+        expect(data().ilap_curator_queue).toEqual([]);
     });
 
     test('removeIfDrained keeps a job that grew past the drainer snapshot (MI append race)', async () => {
@@ -827,6 +843,13 @@ test.describe('Built-in list jobs (unit)', () => {
         expect(await Store.getList(job)).toEqual(['10', '11']);
         expect(Store.jobTraits(job)).toEqual({ undo: false, gesture: false });
         expect(Store.cappedCount(data().ilap_curator_queue)).toBe(1);
+        expect(job.byMax).toBeUndefined();
+    });
+
+    test('a list the Max AI level queued is marked so', async () => {
+        const { Store, data } = loadStoreWithChrome({});
+        await Store.stagePreset('ai_2025', [10], 'r1', { byMax: true });
+        expect(data().ilap_curator_queue[0].byMax).toBe(true);
     });
 
     test('the same list twice is refused while it is queued', async () => {
@@ -873,6 +896,35 @@ test.describe('Built-in list jobs (unit)', () => {
         expect(data()[Store.LIST_PREFIX + 'x']).toEqual(['10']);
     });
 
+    test('games to take off go first, marked, and the job counts them', async () => {
+        const { Store, data } = loadStoreWithChrome({});
+        const out = await Store.stagePreset('vr', [10], 'r2', { removals: ['7', Store.followerItem(8, 7)] });
+        const [job] = data().ilap_curator_queue;
+        expect(job).toMatchObject({ total: 3, removals: 2 });
+        expect(typeof job.snapshotTs).toBe('number');
+        const list = data()[Store.LIST_PREFIX + out.jobId];
+        expect(list).toEqual(['-7', '-8>7', '10']);
+        expect(list.map(Store.itemOf)).toEqual([
+            { appid: '7', dlcOf: null, removal: true },
+            { appid: '8', dlcOf: '7', removal: true },
+            { appid: '10', dlcOf: null, removal: false },
+        ]);
+        // Removals alone are a job of their own.
+        expect((await Store.stagePreset('iap', [], 'r1', { removals: ['5'] })).kind).toBe('added');
+    });
+
+    test('idle: refused while any job but a running gesture one waits', async () => {
+        const { Store, data } = loadStoreWithChrome({ ilap_curator_queue: [{ id: 'job_mi', type: 'mi', curatorId: 'mi', appids: ['1'] }] });
+        expect((await Store.stagePreset('vr', [10], 'r1', { idle: true })).kind).toBe('added');
+        expect(await Store.stagePreset('iap', [20], 'r1', { idle: true })).toEqual({ kind: 'busy' });
+        expect(data().ilap_curator_queue).toHaveLength(2);
+        // A run without idle waits its turn.
+        expect((await Store.stagePreset('iap', [20], 'r1')).kind).toBe('added');
+        // A paused gesture job is the user saying wait.
+        const paused = loadStoreWithChrome({ ilap_curator_queue: [{ id: 'job_mi', type: 'mi', curatorId: 'mi', appids: ['1'], status: 'paused' }] });
+        expect(await paused.Store.stagePreset('vr', [10], 'r1', { idle: true })).toEqual({ kind: 'busy' });
+    });
+
     test('an empty list stages nothing', async () => {
         const { Store, data } = loadStoreWithChrome({});
         expect(await Store.stagePreset('ai_2019', [], 'r1')).toEqual({ kind: 'empty' });
@@ -896,6 +948,29 @@ test.describe('Built-in list jobs (unit)', () => {
         expect([...(await Marks.presetMarks({ ai_2023: 'r1', denuvo: 'd1' })).blocked]).toEqual(['denuvo']);
     });
 
+    test('a list rolled back is parked for MAX until the level goes under it', async () => {
+        const { Marks, data } = loadStoreWithChrome({ ilap_preset_done_ai_2023: 'r1' });
+        await Marks.unmarkPresets(['preset_ai_2023', '1234']);
+        await Marks.unmarkPresets(['preset_ai_2023', 'preset_ai_2024']);
+        expect([...(await Marks.parkedLists())]).toEqual(['ai_2023', 'ai_2024']);
+        expect(data().ilap_preset_done_ai_2023).toBeUndefined();
+        await Marks.unmarkPresets(['1234']);
+        await Marks.clearParked();
+        expect('ilap_ai_max_parked' in data()).toBe(false);
+    });
+
+    test('auto-update: setAuto stores only an on, and an undo of the list turns it off', async () => {
+        const { Marks, data } = loadStoreWithChrome({});
+        await Marks.setAuto('vr', true);
+        await Marks.setAuto('iap', true);
+        expect(data().ilap_preset_auto_vr).toBe(true);
+        expect([...(await Marks.autoLists(['vr', 'iap', 'denuvo']))]).toEqual(['vr', 'iap']);
+        await Marks.setAuto('iap', false);
+        expect('ilap_preset_auto_iap' in data()).toBe(false);
+        await Marks.unmarkPresets(['preset_vr']);
+        expect((await Marks.autoLists(['vr'])).size).toBe(0);
+    });
+
     test('presetMarks: a queued list and one done at the shipped rev are blocked, not one done at an older rev', async () => {
         const { Marks } = loadStoreWithChrome({
             ilap_curator_queue: [{ id: 'a', type: 'preset', curatorId: 'preset_denuvo', appids: ['1'] }],
@@ -917,24 +992,34 @@ test.describe('Built-in list jobs (unit)', () => {
     });
 
     // The blue dot: run to its end at an older version of the list than the shipped one.
-    test('presetMarks: updated = done at an older base rev, keep tags cut off, not queued, not dismissed', async () => {
+    test('presetMarks: updated = done at an older base rev, keep tags cut off, not queued', async () => {
         const { Marks } = loadStoreWithChrome({
             ilap_curator_queue: [{ id: 'a', type: 'preset', curatorId: 'preset_vr', appids: ['1'] }],
             ilap_preset_done_denuvo: 'old1',            // older: updated
             ilap_preset_done_ai_2025: 'old2+t+l',       // older with tags: updated
             ilap_preset_done_ai_2024: 'r2+t',           // a box cleared since: offered, no dot
             ilap_preset_done_vr: 'old3',                // older, but queued again
-            ilap_preset_done_iap: 'old4',               // older, dot dismissed at this version
-            ilap_preset_seen_iap: 'i1',
-            ilap_preset_done_bad: 'old5',               // dismissed at an older version: back
-            ilap_preset_seen_bad: 'old5',
+            ilap_preset_done_bad: 'old5',               // older: updated
             ilap_preset_done_ai_1999: 'old6',           // a list this build no longer ships
         });
         const { blocked, updated } = await Marks.presetMarks({
-            denuvo: 'd1', ai_2025: ['r1'], ai_2024: ['r2'], ai_2023: ['r3'], vr: 'v1', iap: 'i1', bad: 'b1',
+            denuvo: 'd1', ai_2025: ['r1'], ai_2024: ['r2'], ai_2023: ['r3'], vr: 'v1', bad: 'b1',
         });
         expect([...updated].sort()).toEqual(['ai_2025', 'bad', 'denuvo']);
         expect([...blocked]).toEqual(['vr']);
+    });
+
+    test('presetMarks: the seen sets of the scopes asked for, empty when unset or malformed', async () => {
+        const { Marks } = loadStoreWithChrome({
+            ilap_lists_seen_tab: ['denuvo@d1', 'ai_2025@r1'],
+            ilap_lists_seen_drm: 'denuvo@d1',
+            ilap_lists_seen_bad: ['bad@b1'],
+        });
+        const { seen } = await Marks.presetMarks({ denuvo: 'd1' }, ['tab', 'drm', 'ai']);
+        expect(Object.keys(seen).sort()).toEqual(['ai', 'drm', 'tab']);
+        expect([...seen.tab]).toEqual(['denuvo@d1', 'ai_2025@r1']);
+        expect(seen.drm.size).toBe(0);
+        expect(seen.ai.size).toBe(0);
     });
 
     test('presetMarksOf: no done mark, or one that is no string, brings no dot', () => {
@@ -944,11 +1029,12 @@ test.describe('Built-in list jobs (unit)', () => {
         expect([...Marks.presetMarksOf(res, { denuvo: 'd1', vr: 'v1', iap: 'i1' }).updated]).toEqual(['denuvo']);
     });
 
-    test('markPresetSeen stores the shipped rev without keep tags', async () => {
-        const { Marks, data } = loadStoreWithChrome({});
-        await Marks.markPresetSeen('ai_2025', 'r1+t');
-        await Marks.markPresetSeen('denuvo', 'd1');
-        expect(data()).toEqual({ ilap_preset_seen_ai_2025: 'r1', ilap_preset_seen_denuvo: 'd1' });
+    test('seenMark cuts the keep tags off, markListsSeen stores a scope\'s marks in place of its old ones', async () => {
+        const { Marks, data } = loadStoreWithChrome({ ilap_lists_seen_ai: ['ai_2024@r0'] });
+        expect(Marks.seenMark('ai_2025', 'r1+t')).toBe('ai_2025@r1');
+        await Marks.markListsSeen('ai', [Marks.seenMark('ai_2025', 'r1+t')]);
+        await Marks.markListsSeen('tab', ['denuvo@d1']);
+        expect(data()).toEqual({ ilap_lists_seen_ai: ['ai_2025@r1'], ilap_lists_seen_tab: ['denuvo@d1'] });
     });
 
     test('removing a list job, drained or by the user, marks nothing by itself', async () => {
@@ -973,7 +1059,7 @@ test.describe('Curator storage — bundles (unit)', () => {
         const [job] = data()[Store.QUEUE_KEY];
         expect(job).toMatchObject({ type: 'bundle', curatorId: 'bundle_232', curatorName: 'Valve Pack',
             appids: ['10', '20'], total: 2, status: 'pending' });
-        expect(job.meta).toEqual({ 10: { reason: 2 }, 20: { reason: 2 } });
+        expect(job.meta).toEqual({ 10: { reason: 2, name: 'G10' }, 20: { reason: 2, name: 'G20' } });
         expect((await Store.stageBundle({ kind: 'bundle', id: '232', name: 'Valve Pack', apps: apps('10') })).kind).toBe('queued');
         expect((await Store.stageBundle({ kind: 'sub', id: '1', name: '', apps: [] })).kind).toBe('empty');
     });
@@ -1043,25 +1129,115 @@ test.describe('Curator storage — bundles (unit)', () => {
         // One more single swipe still fits: the cap is unchanged for a swipe.
         expect((await Store.enqueueMi({ appid: '30', name: 'G', reason: 0 })).kind).toBe('added');
     });
+
+    test('a page button\'s pick names its job, marks recolors and stops the DLC follow', async () => {
+        const { Store, data } = loadStoreWithChrome({});
+        const out = await Store.stageBundle({ kind: 'dlcs', id: '10', name: 'Base', apps: apps('20', '21'),
+            reason: 0, pick: 'dlc', recolor: true, follow: false });
+        expect(out.kind).toBe('added');
+        const [job] = data()[Store.QUEUE_KEY];
+        expect(job).toMatchObject({ curatorId: 'dlcs_10', curatorName: 'Base', pick: 'dlc', noFollow: true });
+        expect(job.meta['20']).toEqual({ reason: 0, name: 'G20', recolor: true });
+        // A bundle's pick that keeps Played Elsewhere has neither mark.
+        await Store.stageBundle({ kind: 'bundle', id: '7', name: 'B', apps: apps('30'), reason: 0, pick: 'bundle_keep_played' });
+        const b = data()[Store.QUEUE_KEY].find(j => j.curatorId === 'bundle_7');
+        expect(b.noFollow).toBeUndefined();
+        expect(b.meta['30'].recolor).toBeUndefined();
+    });
+
+    test('a picked job never goes into the MI job: with every slot taken it is refused', async () => {
+        const full = [1, 2, 3].map(i => ({ id: 'j' + i, curatorId: 'c' + i, status: 'pending', appids: ['1'] }));
+        const { Store, data } = loadStoreWithChrome({ ilap_curator_queue: full });
+        const out = await Store.stageBundle({ kind: 'bundle', id: '7', name: 'B', apps: apps('30'), reason: 0, pick: 'bundle' });
+        expect(out.kind).toBe('full');
+        expect(data()[Store.QUEUE_KEY].some(j => j.type === 'mi')).toBe(false);
+    });
+});
+
+// A game's DLCs that follow its ignore or rollback (src/dlc.js): in the gesture
+// job of that direction, or in a job of their own named after the game.
+test.describe('Curator storage — DLCs that follow their game (unit)', () => {
+
+    test('a DLC in a list names its game, and a plain game names none', async () => {
+        const Store = loadStore();
+        const item = Store.followerItem(20, 10);
+        expect(Store.itemOf(item)).toEqual({ appid: '20', dlcOf: '10', removal: false });
+        expect(Store.itemOf(20)).toEqual({ appid: '20', dlcOf: null, removal: false });
+    });
+
+    test('DLCs go into the swipe job as automatic entries, and a swipe of one waiting stays', async () => {
+        const { Store, data } = loadStoreWithChrome({});
+        await Store.enqueueMi({ appid: 21, name: 'D', reason: 2 });
+        const out = await Store.enqueueFollowers({ undo: false, game: '10', dlcs: ['20', '21'], since: 5 });
+        expect(out.kind).toBe('added');
+        const job = data()[Store.QUEUE_KEY][0];
+        expect(job.appids).toEqual(['21', '20']);
+        expect(job.meta['20']).toMatchObject({ name: '', reason: 0, since: 5, dlcOf: '10' });
+        expect(job.meta['21']).toEqual({ name: 'D', reason: 2 });
+        // The swipe badge waits for the user's own swipe alone.
+        expect(await Store.waitingSwipes()).toEqual(['21']);
+    });
+
+    test('DLCs of a rollback go into the solo un-ignore job with their game', async () => {
+        const { Store, data } = loadStoreWithChrome({});
+        await Store.enqueueFollowers({ undo: true, game: '10', dlcs: ['20'], since: 5 });
+        const job = data()[Store.QUEUE_KEY][0];
+        expect(job.type).toBe('miundo');
+        expect(job.appids).toEqual(['20']);
+        expect(job.meta['20']).toMatchObject({ dlcOf: '10' });
+    });
+
+    test('many DLCs get a job of their own, once per game, outside the job cap', async () => {
+        const { Store, data } = loadStoreWithChrome({});
+        const out = await Store.stageDlc({ undo: false, game: '10', name: 'Big Game', dlcs: [20, 21], since: 5 });
+        expect(out.kind).toBe('added');
+        const queue = data()[Store.QUEUE_KEY];
+        expect(queue[0]).toMatchObject({ type: 'dlc', curatorId: 'dlc_10', curatorName: 'Big Game',
+            dlcOf: '10', since: 5, total: 2, status: 'pending' });
+        expect(await Store.getList(queue[0])).toEqual(['20', '21']);
+        expect(Store.cappedCount(queue)).toBe(0);
+        expect((await Store.stageDlc({ undo: false, game: '10', name: 'Big Game', dlcs: [22], since: 6 })).kind)
+            .toBe('queued');
+        const undo = await Store.stageDlc({ undo: true, game: '10', name: 'Big Game', dlcs: [20], since: 7 });
+        expect(undo.kind).toBe('added');
+        expect(data()[Store.QUEUE_KEY][1]).toMatchObject({ type: 'dlcundo', curatorId: 'dlcundo_10' });
+        expect(data()[Store.QUEUE_KEY][1].snapshotTs).toBeGreaterThan(0);
+    });
+
+    test('past DLC_JOBS_MAX of a direction, the DLCs are left as they are', async () => {
+        const { Store, data } = loadStoreWithChrome({});
+        for (let g = 0; g < Store.DLC_JOBS_MAX; g++) {
+            expect((await Store.stageDlc({ undo: false, game: String(100 + g), name: '', dlcs: [1], since: 1 })).kind).toBe('added');
+        }
+        expect(await Store.stageDlc({ undo: false, game: '999', name: '', dlcs: [1], since: 1 })).toEqual({ kind: 'full' });
+        expect(data()[Store.QUEUE_KEY]).toHaveLength(Store.DLC_JOBS_MAX);
+        // The other direction has its own.
+        expect((await Store.stageDlc({ undo: true, game: '999', name: '', dlcs: [1], since: 1 })).kind).toBe('added');
+    });
 });
 
 // The IGNORED badge on a finished bundle's capsules (DoneMarks.markBundleDone) and
 // the rollback that takes it off (unmarkBundlesWith).
 test.describe('Done marks — bundles (unit)', () => {
 
-    test('a finished bundle is marked with its apps; a rollback of one of them takes the mark off', async () => {
+    test('a finished bundle is marked with its apps and its ignored games; a rollback turns it partial, the last one takes it off', async () => {
         const { Marks, data } = loadStoreWithChrome({});
-        await Marks.markBundleDone({ curatorId: 'bundle_232', appids: ['10', '20'] });
+        await Marks.markBundleDone({ curatorId: 'bundle_232', appids: ['10', '20', '40'] }, { 10: 0, 20: 2 });
         await Marks.markBundleDone({ curatorId: 'sub_7', appids: [30] });
         // Only a bundle's key is a mark: a curator or a list job writes nothing.
-        await Marks.markBundleDone({ curatorId: '1234', appids: ['1'] });
+        await Marks.markBundleDone({ curatorId: '1234', appids: ['1'] }, { 1: 0 });
         expect(Object.keys(data()[Marks.IGNORED_BUNDLES_KEY]).sort()).toEqual(['bundle_232', 'sub_7']);
-        expect(data()[Marks.IGNORED_BUNDLES_KEY].sub_7.appids).toEqual(['30']);
+        expect(data()[Marks.IGNORED_BUNDLES_KEY].sub_7).toMatchObject({ appids: ['30'], ignored: {} });
 
-        await Marks.unmarkBundlesWith(['20']);
-        expect(Object.keys(await Marks.getBundleMarks())).toEqual(['sub_7']);
+        // Game 10 rolled back: the other stays ignored, the capsule badge goes.
+        await Marks.unmarkBundlesWith(['10']);
+        expect((await Marks.getBundleMarks()).bundle_232)
+            .toMatchObject({ appids: ['20', '40'], ignored: { 20: 2 }, partial: true });
+        // The last ignored game rolled back, and a mark with none: both go.
+        await Marks.unmarkBundlesWith(['20', '30']);
+        expect(await Marks.getBundleMarks()).toEqual({});
         await Marks.unmarkBundlesWith(['999']);
-        expect(Object.keys(await Marks.getBundleMarks())).toEqual(['sub_7']);
+        expect(await Marks.getBundleMarks()).toEqual({});
     });
 
     test('past IGNORED_BUNDLES_MAX the oldest marks go, the newest stays', async () => {

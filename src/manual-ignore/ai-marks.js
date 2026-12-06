@@ -9,7 +9,7 @@
     window.ILAP = window.ILAP || {};
     window.ILAP.ManualIgnore = window.ILAP.ManualIgnore || {};
 
-    const { fadeOut, sharpen, sizeToCapsule, ensurePositioning, applyBlur } = window.ILAP.ManualIgnore.MarkDom;
+    const { fadeOut, sharpen, sizeToCapsule, ensurePositioning, applyBlur, trailerOf } = window.ILAP.ManualIgnore.MarkDom;
 
     // How long the AI marks wait after untag for a scan to keep them.
     const AI_SWEEP_MS = 250;
@@ -19,6 +19,19 @@
     // them `data-ilap-note`: those are the note's, and every selector here leaves them.
     const flagSel = (appid) => `.ilap-ai-flagbox[data-ilap-appid="${appid}"]:not([data-ilap-note])`;
     const crossSel = (appid) => `.ilap-ai-tag-ignored[data-ilap-appid="${appid}"]`;
+    // A flag fades out, out of the flag selectors at once (a scan meanwhile
+    // draws its own). A blurred cover sharpens, a veil fades out.
+    function dropFlag(el) {
+        delete el.dataset.ilapAppid;
+        fadeOut(el);
+    }
+    function dropBlur(el) {
+        delete el.dataset.ilapAiBlur;
+        if (!el.classList.contains('ilap-ai-blur')) { fadeOut(el); return; }
+        el.classList.remove('ilap-ai-blur');
+        delete el.dataset.ilapStale;
+        sharpen(el);
+    }
     // Which of two places keeps a row's one flag: Steam's own flag holder (the
     // capsule, [data-ds-appid]) over any other link of the game (a curator
     // review's text link is wider than its capsule), then the larger.
@@ -27,20 +40,31 @@
     const outranks = (a, b) => (holds(a) !== holds(b) ? holds(a) : area(a) > area(b));
     // A flag's kind of AI use, and its words in the panel's language: AI, and
     // the kind when the lists know it. The capsules' flag and the game page's
-    // note (ai-page.js) both say it so. A game marked by hand ('manual') reads
-    // AI like any other, and only its page note says how it was found.
-    const aiFlagKind = (kind) => (kind === 'translation' || kind === 'ingame' ? kind : 'ai');
+    // note (ai-page.js) both say it so. A game whose developer removed the
+    // disclosure ('removed') reads AI like any other, and only its page's flag
+    // says so. A game of the Tags tab ('tag:<id>') has the tag's name as Steam
+    // spells it (tag-catalog.js), and its flag the Tags tab's colours (styles.css,
+    // which matches the same prefix).
+    const TAG_PREFIX = 'tag:';
+    const TAG_KIND = /^tag:\d+$/;
+    const tagKind = (tagId) => TAG_PREFIX + tagId;
+    // The tag id of a Tags tab kind, or null for any other kind.
+    const tagOfKind = (kind) => (TAG_KIND.test(kind) ? kind.slice(TAG_PREFIX.length) : null);
+    const aiFlagKind = (kind) => (kind === 'translation' || kind === 'ingame' || TAG_KIND.test(kind) ? kind : 'ai');
     function aiFlagWords(kind) {
         const k = aiFlagKind(kind);
         if (k === 'ai') return 'AI';
+        if (TAG_KIND.test(k)) return window.ILAP.TagCatalog.name(tagOfKind(k), window.ILAP.i18n.getLang());
         return `AI · ${window.ILAP.t(k === 'translation' ? 'ai_flag_translation' : 'ai_flag_ingame')}`;
     }
 
     class AiMarks {
-        // `strategies`: where a link's capsule is (containers.js).
+        // `strategies`: where a link's capsule is and Steam's hover preview
+        // round it (containers.js).
         // `tips`: the hover tip of the crossed mark (FloatTip, ui.js).
         constructor(strategies, tips) {
-            if (!strategies || typeof strategies.findContainer !== 'function' || typeof strategies.coverOf !== 'function') {
+            if (!strategies || typeof strategies.findContainer !== 'function' || typeof strategies.coverOf !== 'function'
+                || typeof strategies.popoverOf !== 'function') {
                 throw new TypeError('[ILAP] AiMarks needs strategies');
             }
             if (!tips || typeof tips.watch !== 'function') throw new TypeError('[ILAP] AiMarks needs tips');
@@ -67,25 +91,31 @@
             const row = this._rowOf(host, appid);
             if (row && !this._bestOfRow(row, link, appid)) return;
             // A mark or blur this capsule still has from before untag stays, so a
-            // level or box change redraws nothing that still holds. A flag left
-            // unasked goes with the sweep.
+            // level or box change redraws nothing that still holds. One this scan
+            // does not ask for goes now: the game may have passed to the other
+            // tab after its tag read (manual-ignore/main.js aiFirst), and the
+            // Tags tab's High draws no flag and no blur before its shot lands.
+            const item = this._flagItem(link, appid);
+            const near = (item && item.querySelector(`:scope > ${flagSel(appid)}`))
+                || this._markNear(host, flagSel(appid));
+            if (!flag && near) dropFlag(near);
             if (flag) {
-                const item = this._flagItem(link, appid);
-                const near = (item && item.querySelector(`:scope > ${flagSel(appid)}`))
-                    || this._markNear(host, flagSel(appid));
                 if (near) {
                     delete near.dataset.ilapStale;
                     this._labelFlag(near.firstElementChild, kind);
                 } else if (!this._markNear(host, crossSel(appid))) {
                     // A flag a lesser link of the row had (its capsule came later) goes.
-                    const twin = row && row.querySelector(flagSel(appid));
+                    const twin = row && [...row.querySelectorAll(flagSel(appid))].find(f => this._sameSurface(f, link));
                     if (twin) { delete twin.dataset.ilapAppid; fadeOut(twin); }
                     this._putFlag(item || this.strategies.coverOf(host), appid, kind);
                 }
             }
-            const blurs = host.querySelectorAll(AI_BLURS);
+            const blurs = [...host.querySelectorAll(AI_BLURS)];
+            const trailer = trailerOf(host);
+            if (trailer && trailer.classList.contains('ilap-ai-blur')) blurs.push(trailer);
             if (blur && blurs.length) blurs.forEach(el => { delete el.dataset.ilapStale; });
             else if (blur) applyBlur(host, appid, true);
+            else blurs.filter(el => el.dataset.ilapAiBlur === String(appid)).forEach(dropBlur);
         }
 
         // Steam's own flag holder for this game, or null: the element its IN
@@ -97,7 +127,15 @@
             const item = link.closest('[data-ds-appid]');
             if (!item) return null;
             const ids = String(item.getAttribute('data-ds-appid')).split(',');
-            return ids.length === 1 && ids[0].trim() === String(appid) ? item : null;
+            return ids.length === 1 && ids[0].trim() === String(appid) && this._sameSurface(item, link) ? item : null;
+        }
+
+        // Whether two elements are on the same surface: the page, or the same
+        // hover preview. Steam mounts the preview inside the capsule's block, and
+        // it is gone once the pointer leaves, so its marks are its own: the
+        // capsule's flag neither gives way to it nor stands for it.
+        _sameSurface(a, b) {
+            return this.strategies.popoverOf(a) === this.strategies.popoverOf(b);
         }
 
         // The flag rides a layer of its own that covers the holder and takes no
@@ -119,11 +157,17 @@
             at.appendChild(box);
         }
 
+        // Only what differs is written: every scan labels its flags again, and
+        // a write of the same text is still a mutation that would set off the
+        // page's observer and a scan of its own.
         _labelFlag(flag, kind) {
             if (!flag) return;
-            flag.dataset.kind = aiFlagKind(kind);
-            flag.lang = window.ILAP.i18n.getLang();
-            flag.textContent = aiFlagWords(kind);
+            const k = aiFlagKind(kind);
+            const lang = window.ILAP.i18n.getLang();
+            const words = aiFlagWords(kind);
+            if (flag.dataset.kind !== k) flag.dataset.kind = k;
+            if (flag.lang !== lang) flag.lang = lang;
+            if (flag.textContent !== words) flag.textContent = words;
         }
 
         // A language switch: every flag on the page says its kind anew.
@@ -143,20 +187,9 @@
         }
 
         _sweep() {
-            document.querySelectorAll('.ilap-ai-flagbox[data-ilap-stale]').forEach(el => {
-                delete el.dataset.ilapAppid;   // a scan meanwhile draws its own
-                fadeOut(el);
-            });
-            document.querySelectorAll('.ilap-ai-blur[data-ilap-stale]').forEach(el => {
-                el.classList.remove('ilap-ai-blur');
-                delete el.dataset.ilapAiBlur;
-                delete el.dataset.ilapStale;
-                sharpen(el);
-            });
-            document.querySelectorAll('.ilap-blur-backdrop[data-ilap-ai-blur][data-ilap-stale]').forEach(el => {
-                delete el.dataset.ilapAiBlur;
-                fadeOut(el);
-            });
+            document.querySelectorAll('.ilap-ai-flagbox[data-ilap-stale]').forEach(dropFlag);
+            document.querySelectorAll('.ilap-ai-blur[data-ilap-stale], .ilap-blur-backdrop[data-ilap-ai-blur][data-ilap-stale]')
+                .forEach(dropBlur);
         }
 
         // An AI game the HIGH level ignored: its badge's host takes the
@@ -232,10 +265,11 @@
         // Whether `link` has the row's best place for the marks: Steam's own
         // flag holder before any other link (a review's text link would take
         // its small icons for a cover), then the larger. Whichever link a scan
-        // reaches first.
+        // reaches first. Only links on the link's own surface compete.
         _bestOfRow(row, link, appid) {
             let best = null;
             for (const l of row.querySelectorAll('a[href*="/app/"]')) {
+                if (!this._sameSurface(l, link)) continue;
                 const c = this.strategies.findContainer(l);
                 if (!c) continue;
                 const h = c.element.tagName === 'IMG' ? c.element.parentElement : c.element;
@@ -246,12 +280,13 @@
         }
 
         // The mark `sel` on this capsule, on one inside it, or on one around
-        // it, or null.
+        // it, on the capsule's own surface, or null.
         _markNear(host, sel) {
-            const inside = host.querySelector(sel);
+            const same = (m) => this._sameSurface(m, host);
+            const inside = [...host.querySelectorAll(sel)].find(same);
             if (inside) return inside;
             for (let el = host.parentElement, i = 0; el && el !== document.body && i < 7; el = el.parentElement, i++) {
-                const around = el.querySelector(`:scope > ${sel}`);
+                const around = [...el.querySelectorAll(`:scope > ${sel}`)].find(same);
                 if (around) return around;
             }
             return null;
@@ -260,4 +295,6 @@
 
     window.ILAP.ManualIgnore.AiMarks = AiMarks;
     window.ILAP.ManualIgnore.aiFlagWords = aiFlagWords;
+    window.ILAP.ManualIgnore.tagKind = tagKind;
+    window.ILAP.ManualIgnore.tagOfKind = tagOfKind;
 })();

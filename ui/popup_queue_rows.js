@@ -9,6 +9,7 @@
     const t = window.ILAP.t;
 
     const esc = window.ILAP.Sanitizer.escapeHTML;
+    const Picks = window.ILAP.Curator.Picks;
 
     // No 'done' state: finished jobs are removed from the queue (the drainer emits
     // a completion pulse for the widget blink instead of leaving a record behind).
@@ -31,7 +32,7 @@
     };
 
     // One sweep of the running strip's sheen — matches the 2.4s on
-    // .queue-job.running in popup.css. A strip that starts running is started
+    // .queue-job-sheen in popup.css. A strip that starts running is started
     // at the phase of a shared clock (a negative animation-delay), so a fresh
     // one picks the sweep up where an old one was (popup_queue.js _patchList).
     const SHEEN_MS = 2400;
@@ -44,7 +45,7 @@
     // A job waiting its turn: a white clock in the ⚠ slot.
     const ICON_CLOCK = '<svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><circle cx="6" cy="6" r="5" stroke="currentColor" stroke-width="1.4"/><path d="M6 3.4V6l1.8 1.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     // Skipped games: a yellow warning triangle with a dark mark.
-    const ICON_WARN = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="#ffd21a" stroke="#ffd21a" stroke-width="2" stroke-linejoin="round" d="M12 3 22 20.5H2Z"/><path fill="none" stroke="#1a1300" stroke-width="2.4" stroke-linecap="round" d="M12 9.5v5.2"/><circle cx="12" cy="17.6" r="1.35" fill="#1a1300"/></svg>';
+    const ICON_WARN = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="#e6d34a" stroke="#e6d34a" stroke-width="2" stroke-linejoin="round" d="M12 3 22 20.5H2Z"/><path fill="none" stroke="#1a1300" stroke-width="2.4" stroke-linecap="round" d="M12 9.5v5.2"/><circle cx="12" cy="17.6" r="1.35" fill="#1a1300"/></svg>';
     // The Remove confirmation's two answers: bare Unicode marks in bold, drawn only here.
     const ICON_CHECK = '<span aria-hidden="true">✓</span>';
     const ICON_CROSS = '<span aria-hidden="true">✕</span>';
@@ -64,6 +65,7 @@
             this.filters = opts.filters;
             this.presetLabel = opts.presetLabel;
             // How a job type shows on its strip. `name` where its record's will not do,
+            // `tail` after the name, kept whole where the name is cut,
             // `glyph` in front of it (a built-in list has the lists glyph, a bundle its
             // two capsules, an un-ignore job the green Undo arrow, a curator's job a
             // square in its filter's colour), `cls` for the strip, `isCurrent` for the
@@ -81,9 +83,19 @@
                 [JT.PRESET]: {
                     cls: ' preset',
                     name: (job) => this.presetLabel(job.presetKey),
+                    // A run that also takes games off says how many go each
+                    // way (src/preset-run.js): "Every VR game +12 / −3".
+                    tail: (job) => (job.removals > 0
+                        ? `+${Math.max((job.total || 0) - job.removals, 0)} / −${job.removals}` : ''),
                     glyph: () => `<span class="queue-job-glyph has-tip">${ICON_LIST}<span class="queue-filter-tip" role="tooltip">${esc(t('presets_title'))}</span></span>`,
                 },
-                [JT.BUNDLE]: { glyph: glyph(ICON_BUNDLE) },
+                // A page button's pick names its row, "All DLC (Civilization VII)",
+                // the game's name cut short there and whole in the tip.
+                [JT.BUNDLE]: {
+                    name: (job) => Picks.jobName(t, job) || job.curatorName || job.curatorId || '',
+                    fullName: (job) => Picks.jobName(t, job, true) || job.curatorName || job.curatorId || '',
+                    glyph: glyph(ICON_BUNDLE),
+                },
                 [JT.UNDO]: {
                     name: (job) => this._undoScopeName(job.scope) || t('undo_job_name'),
                     glyph: glyph(ICON_UNDO),
@@ -91,6 +103,9 @@
                 [JT.MI]: { name: () => t('mi_job_name') },
                 [JT.MIUNDO]: { name: () => t('miundo_job_name') },
                 [JT.CREATOR]: { name: () => t('creator_job_name'), glyph: glyph(window.ILAP_Icons.CREATOR) },
+                // A game's many DLCs (src/dlc.js), named after the game.
+                [JT.DLC]: { name: (job) => t('dlc_job_name', { name: job.curatorName || '#' + job.dlcOf }) },
+                [JT.DLCUNDO]: { name: (job) => t('dlcundo_job_name', { name: job.curatorName || '#' + job.dlcOf }) },
             });
         }
 
@@ -149,7 +164,9 @@
         // can only be removed from here — the drainer skips it.
         // Remove is always there, running job or paused. A click on it asks first
         // (popup_queue.js _confirmId): ✓ and ✕ take the two slots, so a slip never
-        // drops a job.
+        // drops a job. A job the AI tab's MAX queued has it locked, with a tip
+        // that says how to remove it (MAX would only queue it again). That tip
+        // is the panel's own (QueueManager._lockTip), so the button has no title.
         // A running job's drainer finds it gone at its next batch (Store.removeJob).
         // `state`: { cur, the curator of this page; status; cursor; skipped; asking,
         // Remove has asked about this job; masterOff, with the extension off }.
@@ -159,6 +176,8 @@
             const isGesture = !!traits && traits.gesture;
             const view = this.jobViews[this.store.jobType(job)] || {};
             const name = esc(view.name ? view.name(job) : job.curatorName || job.curatorId || '');
+            const fullName = view.fullName ? esc(view.fullName(job)) : name;
+            const tail = view.tail ? esc(view.tail(job)) : '';
             const total = job.total || 0;
             const done = Math.min(cursor, total || cursor);
             const status = esc(t(STATUS_LABELS[effStatus] || 'queue_status_pending'));
@@ -171,6 +190,8 @@
             const paused = job.status === 'paused';
             const pauseTitle = esc(t(paused ? 'queue_resume' : 'queue_pause'));
             const removeTitle = esc(t('queue_remove'));
+            const locked = !!job.byMax;
+            const delTitle = locked ? esc(t('queue_max_locked')) : removeTitle;
 
             const cancelTitle = esc(t('notice_cancel'));
             // Each button names its job too: four strips read four times 'Pause' (Section 508).
@@ -183,7 +204,7 @@
                         </span>` : `
                         <span class="queue-job-actions">
                             <button type="button" class="queue-act ${paused ? 'is-play' : 'is-pause'}" data-act="pause" data-job-id="${jobId}" title="${pauseTitle}" aria-label="${named(pauseTitle)}"${masterOff ? ' disabled' : ''}>${paused ? ICON_PLAY : ICON_PAUSE}</button>
-                            <button type="button" class="queue-act queue-act-del" data-act="remove" data-job-id="${jobId}" title="${removeTitle}" aria-label="${named(removeTitle)}">${ICON_TRASH}</button>
+                            <button type="button" class="queue-act queue-act-del" data-act="remove" data-job-id="${jobId}"${locked ? '' : ` title="${delTitle}"`} aria-label="${named(delTitle)}"${locked ? ' aria-disabled="true"' : ''}>${ICON_TRASH}</button>
                         </span>`;
             // One mark for every kind of skip, a line for each in its tip. A
             // pending job shows its clock in that slot instead, its tip with the
@@ -200,12 +221,14 @@
                 ? `<span class="queue-job-skip">${ICON_WARN}<span class="queue-skip-tip" role="tooltip">${skipLines.join('<br>')}</span></span>`
                 : '';
             const glyph = view.glyph ? view.glyph(job) : '';
-            const nameBox = `<span class="queue-job-namebox"><span class="queue-job-name">${name}</span><span class="queue-name-full" role="tooltip">${name}</span></span>`;
+            const nameText = tail ? `<span class="queue-job-label">${name}</span><span class="queue-job-tail"> ${tail}</span>` : name;
+            const nameBox = `<span class="queue-job-namebox"><span class="queue-job-name">${nameText}</span><span class="queue-name-full" role="tooltip">${fullName}</span></span>`;
             // Status shows as the status word, the bar's colour, the action
             // key (a quiet grey ⏸ on a job that goes, a ▶ waiting on a paused
             // one) and, while the job is actually running, a sheen sweeping
-            // across its strip (.queue-job.running).
-            const open = `<div class="queue-job${isCurrent ? ' current' : ''}${isGesture ? ' mi' : ''}${view.cls || ''}${paused ? ' paused' : ''}${effStatus === 'running' ? ' running' : ''}${effStatus === 'pending' ? ' pending' : ''}" data-job-id="${jobId}"${effStatus === 'running' ? ` style="animation-delay:-${Date.now() % SHEEN_MS}ms"` : ''}>`;
+            // across its strip (.queue-job-sheen, in every strip so a status
+            // change keeps the line's elements).
+            const open = `<div class="queue-job${isCurrent ? ' current' : ''}${isGesture ? ' mi' : ''}${view.cls || ''}${paused ? ' paused' : ''}${effStatus === 'running' ? ' running' : ''}${effStatus === 'pending' ? ' pending' : ''}" data-job-id="${jobId}"${effStatus === 'running' ? ` style="animation-delay:-${Date.now() % SHEEN_MS}ms"` : ''}><span class="queue-job-sheen" aria-hidden="true"></span>`;
             return { isGesture, total, done, pct, count, remaining, status, statusColor, actions, skipBadge, glyph, nameBox, open };
         }
 

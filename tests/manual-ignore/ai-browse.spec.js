@@ -17,13 +17,31 @@ const { setExtensionStorage, getExtensionStorage, clearExtensionStorage } = requ
 // reaches the account. Which games a scan takes is ai-browse.unit.spec.js's.
 
 const DATA = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'presets.json'), 'utf8'));
-const AI = Object.values(DATA.ai).flat().map(String);
+const DLC = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'dlc.json'), 'utf8'));
+// Games only, with no DLCs, so a shot posts the game alone. A demo in the AI
+// lists queues its game too (src/ai-max.js), a game its DLCs (src/dlc.js).
+const AI = Object.values(DATA.ai).flat().map(String).filter(a => !(a in (DATA.aidemos || {})) && !DLC[a]);
 const AI_SET = new Set(AI);
 // AI games, a few per test so no two tests share one.
 const pick = (from, n) => AI.slice(from, from + n);
 // Portal 2, no AI disclosure.
 const PLAIN = '620';
 if (AI_SET.has(PLAIN)) throw new Error('620 is in the AI lists, pick another plain game');
+// Demos of AI games, each of its own game, none with DLCs, their games far
+// from those pick() hands out.
+const DEMOS = (() => {
+    const out = [];
+    const games = new Set();
+    for (const [demo, game] of Object.entries(DATA.aidemos || {})) {
+        const g = String(game);
+        if (DLC[demo] || games.has(g) || !AI_SET.has(g) || AI.indexOf(g) < 500) continue;
+        games.add(g);
+        out.push({ demo, game: g });
+        if (out.length === 3) break;
+    }
+    if (out.length < 3) throw new Error('presets.json has too few demos of AI games for the Top Demos test');
+    return out;
+})();
 
 const PAGE = 'https://store.steampowered.com/ilaptest/aibrowse/';
 
@@ -622,6 +640,31 @@ test.describe('Manual Ignore — AI games while browsing', () => {
         await expect.poll(() => posted(calls), { timeout: DRAIN_TIMEOUT }).toEqual([below]);
     });
 
+    test('a capsule under the widget panel waits, and is shot once the panel shuts', async ({ page, context }) => {
+        const [under] = pick(16, 1);
+        const calls = await interceptIgnoreApi(context);
+        await routeAccount(context);
+        // A fixed box over the capsule stands in for the open panel.
+        const html = pageHtml([under]).replace('</body>',
+            '<div id="cover" style="position:fixed;inset:0;background:#123"></div></body>');
+        await servePage(context, PAGE, html);
+        await setExtensionStorage(context, { ilap_ai_level: 3 });
+        const shots = await countShots(page);
+        await page.goto(PAGE);
+        await waitForContentScript(page);
+        await page.waitForTimeout(2500);
+        expect(calls).toEqual([]);
+        await expect(badge(page, under)).toHaveCount(0);
+        // No scroll, no resize, no new image: only the widget's word.
+        await page.evaluate(() => {
+            document.getElementById('cover').remove();
+            document.dispatchEvent(new Event('ilap-panel-closed'));
+        });
+        await expect(badge(page, under)).toHaveCount(1, { timeout: 10000 });
+        expect((await shots()).length).toBe(1);
+        await expect.poll(() => posted(calls), { timeout: DRAIN_TIMEOUT }).toEqual([under]);
+    });
+
     test('on a Classic Discovery Queue page only the strip under the game is shot', async ({ page, context }) => {
         const [own, above, strip] = pick(16, 3);
         const url = `https://store.steampowered.com/app/${own}/Game_${own}/?queue=1`;
@@ -726,5 +769,31 @@ test.describe('Manual Ignore — AI games while browsing', () => {
         await expect(badge(page, appid)).toHaveCount(1);
         await expect(page.locator(`a[href*="/app/${appid}/"] .ilap-ai-tag`)).toHaveClass(/\bilap-ai-tag-ignored\b/);
         expect(calls.filter(c => c.remove)).toEqual([]);
+    });
+
+    // Steam keeps showing the demo of an ignored game in a tag page's Top
+    // Demos, so a shot demo ignores its game too.
+    test('a demo in Top Demos is shot, and its game is ignored with it, once and with no shot of its own', async ({ page, context }) => {
+        const [alone, paired, ownedGame] = DEMOS;
+        const calls = await interceptIgnoreApi(context);
+        await routeAccount(context, { owned: [ownedGame.game] });
+        const html = pageHtml([paired.game]).replace('</div></body>', '</div><div class="top_demos"><h2>Top Demos</h2>'
+            + [alone, paired, ownedGame].map(d => capsule(d.demo)).join('') + '</div></body>');
+        await servePage(context, PAGE, html);
+        await setExtensionStorage(context, { ilap_ai_level: 3, ilap_ai_shot: 'tomato' });
+        const shots = await countShots(page, { withCapsule: true });
+        await page.goto(PAGE);
+        await waitForContentScript(page);
+
+        const shown = [alone.demo, paired.demo, ownedGame.demo, paired.game];
+        for (const appid of shown) await expect(badge(page, appid)).toHaveCount(1, { timeout: 10000 });
+        // Each capsule on the page once, the games the demos brought along none.
+        await expect.poll(async () => (await shots()).map(s => s.capsule).sort(), { timeout: 10000 }).toEqual([...shown].sort());
+        // The owned game stays out: the drainer reads the library before the POST.
+        const want = [...shown, alone.game].sort();
+        await expect.poll(() => posted(calls).sort(), { timeout: DRAIN_TIMEOUT }).toEqual(want);
+        await page.waitForTimeout(1500);
+        expect(posted(calls).sort()).toEqual(want);
+        for (const c of calls) expect(c.reason).toBe(0);
     });
 });

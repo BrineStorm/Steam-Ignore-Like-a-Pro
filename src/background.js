@@ -23,13 +23,20 @@ importScripts(
     'settings-schema.js',
     'stats.js',
     'steam-net.js',
+    'news.js',
+    'news-badge.js',
     'migrate.js',
     'gate.js',
     'ignore-log.js',
     'curator/lease.js',
     'curator/store.js',
+    'dlc.js',
     'curator/done-marks.js',
-    'curator/drainer.js'
+    'curator/drainer.js',
+    'presets.js',
+    'preset-run.js',
+    'ai-max.js',
+    'queue-opener.js'
 );
 
 (function () {
@@ -234,10 +241,12 @@ importScripts(
         probeLogin: probeLoginAndReap,
         stats: { save: saveStats, saveHistory, saveJob, bumpCount, dropCount, recordTotal },
         log: Log.drainerHooks(),
+        dlc: ILAP.Dlc,
         ownerId: OWNER_ID,
         standbyMs: 0,  // no in-memory standby tick; the alarm below is the retry
         // A deferred pass comes back through kick(): halt check first, alarm after.
-        rekick: () => kick()
+        rekick: () => kick(),
+        afterFinished: () => { ILAP.AiMax.feed(); ILAP.PresetRun.feedAuto(); }
     });
 
     // After every pass: keep one retry alarm while drainable work remains (the
@@ -306,6 +315,11 @@ importScripts(
             || changes[HALT_KEY]
             || Lease.freedByOther(changes, OWNER_ID);
         if (touched) kick();
+        // A queue left with nothing but gesture jobs takes the next list
+        // whose ⟳ is on (src/preset-run.js), however it got there.
+        if (changes[Store.QUEUE_KEY] || changes[ILAP.Settings.KEYS.MASTER]) ILAP.PresetRun.feedAuto();
+        // MAX set while the extension was off starts once it is on again.
+        if (changes[ILAP.Settings.KEYS.MASTER]) ILAP.AiMax.feed();
     });
     chrome.alarms.onAlarm.addListener((a) => {
         if (a.name !== ALARM) return;
@@ -325,8 +339,12 @@ importScripts(
     });
 
     // Boot pass, whatever woke the worker. The sid goes into memory first.
+    // MAX's next AI list and the next ⟳ list too, also after an update that
+    // changed the lists.
     get({ [SID_KEY]: null }).then((d) => {
         cachedSid = d[SID_KEY] || null;
         kick();
+        ILAP.AiMax.feed();
+        ILAP.PresetRun.feedAuto();
     }).catch((e) => console.warn('[ILAP] SW boot read failed:', e));
 })();

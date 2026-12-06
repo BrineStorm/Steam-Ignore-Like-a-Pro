@@ -7,10 +7,18 @@
     //    (data/presets.json), so the lists menu offers it no more. One key per
     //    list, so two drainers finishing two lists at once never write over each
     //    other. A list run at an older rev shows a blue dot in the menu until
-    //    the user dismisses it (`ilap_preset_seen_<key>`, the popup writes it);
+    //    it runs again. So do the lists button and the folders it is in, until
+    //    the user opens them once (`ilap_lists_seen_<scope>`, the popup writes it).
+    //    `ilap_preset_auto_<key>` = true: the list's ⟳ is on, so each release that
+    //    changes it queues it again (src/preset-run.js). The popup writes it, and
+    //    a rollback of the list takes it with the done mark.
+    //    `ilap_ai_max_parked` = [key...]: the lists rolled back since the AI
+    //    level was last under MAX, which MAX does not queue (src/ai-max.js);
     //  - a bundle run to its end: its entry in `ilap_ignored_bundles` =
-    //    { '<bundle|sub>_<id>': { ts, appids } }, for the IGNORED badge on its
-    //    capsules. The appids let a rollback of any of its games take it off;
+    //    { '<bundle|sub>_<id>': { ts, appids, ignored } }, for the IGNORED badge
+    //    on its capsules, and on its games that ended up on Steam's list
+    //    (`ignored` = { appid: reason }). The appids let a rollback of any of its
+    //    games take the capsules' badge off, and the game leaves `ignored`;
     //  - a game the AI tab's HIGH level queued and Steam refused: its entry in
     //    `ilap_ai_refused` = { <appid>: { ts, why } }, so the switch leaves it
     //    unshot for a while instead of shooting and POSTing it on every page.
@@ -23,7 +31,9 @@
     const Store = window.ILAP.Curator.Store;
 
     const PRESET_DONE_PREFIX = 'ilap_preset_done_';
-    const PRESET_SEEN_PREFIX = 'ilap_preset_seen_';
+    const PRESET_AUTO_PREFIX = 'ilap_preset_auto_';
+    const MAX_PARKED_KEY = 'ilap_ai_max_parked';
+    const LISTS_SEEN_PREFIX = 'ilap_lists_seen_';
     const IGNORED_BUNDLES_KEY = 'ilap_ignored_bundles';
     const IGNORED_BUNDLES_MAX = 300;
     const BUNDLE_KEY_RE = /^(bundle|sub)_\d+$/;
@@ -42,21 +52,55 @@
     // --- built-in lists ---------------------------------------------------------
 
     // A built-in list job that ran to its end: its list is marked done with its
-    // rev. The drainer's call only — a list the user removed was not run, so it
-    // stays on offer.
+    // rev. A list the user removed was not run, so it stays on offer.
+    // presetDoneWrite: the keys of that mark, for the drainer to write with the
+    // job's removal in one storage write, so no feeder reads the list as
+    // neither queued nor done in between (PresetRun.feedAuto, AiMax.feed).
+    function presetDoneWrite(job) {
+        return job && job.presetKey ? { [PRESET_DONE_PREFIX + job.presetKey]: job.presetRev || '' } : {};
+    }
     async function markPresetDone(job) {
         if (!job || !job.presetKey) return;
-        await set({ [PRESET_DONE_PREFIX + job.presetKey]: job.presetRev || '' });
+        await set(presetDoneWrite(job));
     }
 
     // Games rolled back: a built-in list that ignored any of them is offered
-    // again. `curatorIds` = the rolled-back log entries' ids (IgnoreLog.markUndone).
+    // again, and its auto-update goes off, so no release puts them back.
+    // The AI tab's MAX passes the list over too (parkedLists) until the level
+    // is set under MAX and back (clearParked), or it would queue the games
+    // again at once. Parked first, so no feed sees the list undone and not
+    // parked. `curatorIds` = the rolled-back log entries' ids (IgnoreLog.markUndone).
     async function unmarkPresets(curatorIds) {
         const prefix = Store.PRESET_ID_PREFIX;
-        const keys = (curatorIds || []).map(String)
+        const lists = (curatorIds || []).map(String)
             .filter(id => id.indexOf(prefix) === 0)
-            .map(id => PRESET_DONE_PREFIX + id.slice(prefix.length));
-        if (keys.length) await remove(keys);
+            .map(id => id.slice(prefix.length));
+        if (!lists.length) return;
+        const parked = await parkedLists();
+        if (lists.some(k => !parked.has(k))) await set({ [MAX_PARKED_KEY]: [...new Set([...parked, ...lists])] });
+        await remove(lists.flatMap(k => [PRESET_DONE_PREFIX + k, PRESET_AUTO_PREFIX + k]));
+    }
+
+    // The lists rolled back since the AI level was last under MAX, as a Set of keys.
+    async function parkedLists() {
+        const res = await get([MAX_PARKED_KEY]);
+        return new Set(Array.isArray(res[MAX_PARKED_KEY]) ? res[MAX_PARKED_KEY].map(String) : []);
+    }
+
+    async function clearParked() {
+        await remove(MAX_PARKED_KEY);
+    }
+
+    // The lists of `keys` whose ⟳ is on, as a Set.
+    async function autoLists(keys) {
+        const res = await get((keys || []).map(k => PRESET_AUTO_PREFIX + k));
+        return new Set((keys || []).filter(k => res[PRESET_AUTO_PREFIX + k] === true));
+    }
+
+    // The ⟳ of list `key` turned on or off.
+    async function setAuto(key, on) {
+        if (on) await set({ [PRESET_AUTO_PREFIX + key]: true });
+        else await remove(PRESET_AUTO_PREFIX + key);
     }
 
     // A rev without the keep tags an AI list's done mark ends in ('+t', '+l').
@@ -68,10 +112,11 @@
     // (data/presets.json → rev). Two Sets of keys:
     //  - blocked: queued, or done at a rev of its array. The menu cannot offer it;
     //  - updated: run to its end at an older version of the list, so a run
-    //    would ignore the new games. Not queued, and the user has not
-    //    dismissed its dot at this version (`ilap_preset_seen_<key>`). A keep
-    //    box ticked or cleared since leaves the base rev as it is: no dot.
-    function presetMarksOf(res, revs) {
+    //    would ignore the new games, and not queued. A keep box ticked or
+    //    cleared since leaves the base rev as it is: no dot.
+    // And `seen` = { <scope>: Set of seenMark }, for each of `scopes`: the
+    // updated lists the user has seen with that scope open (markListsSeen).
+    function presetMarksOf(res, revs, scopes) {
         const queue = Array.isArray(res[Store.QUEUE_KEY]) ? res[Store.QUEUE_KEY] : [];
         const queued = new Set(queue.map(j => j.curatorId));
         const blocked = new Set(), updated = new Set();
@@ -79,23 +124,32 @@
             const done = res[PRESET_DONE_PREFIX + k];
             const at = [].concat(revs[k]);
             if (queued.has(Store.PRESET_ID_PREFIX + k) || at.includes(done)) blocked.add(k);
-            else if (typeof done === 'string' && baseRev(done) !== baseRev(at[0])
-                && res[PRESET_SEEN_PREFIX + k] !== baseRev(at[0])) updated.add(k);
+            else if (typeof done === 'string' && baseRev(done) !== baseRev(at[0])) updated.add(k);
         }
-        return { blocked, updated };
+        const seen = {};
+        for (const s of scopes || []) {
+            const marks = res[LISTS_SEEN_PREFIX + s];
+            seen[s] = new Set(Array.isArray(marks) ? marks.map(String) : []);
+        }
+        return { blocked, updated, seen };
     }
 
-    async function presetMarks(revs) {
+    async function presetMarks(revs, scopes) {
         const keys = Object.keys(revs || {});
         const res = await get([Store.QUEUE_KEY]
-            .concat(keys.map(k => PRESET_DONE_PREFIX + k), keys.map(k => PRESET_SEEN_PREFIX + k)));
-        return presetMarksOf(res, revs);
+            .concat(keys.map(k => PRESET_DONE_PREFIX + k), (scopes || []).map(s => LISTS_SEEN_PREFIX + s)));
+        return presetMarksOf(res, revs, scopes);
     }
 
-    // The user dismissed an updated list's dot: it stays away until the list
-    // changes again. `rev` = the shipped rev.
-    async function markPresetSeen(key, rev) {
-        await set({ [PRESET_SEEN_PREFIX + key]: baseRev(rev) });
+    // An updated list as a seen set has it: its key and the shipped rev
+    // without keep tags, so a newer version of it is news again.
+    const seenMark = (key, rev) => key + '@' + baseRev(rev);
+
+    // The user opened the lists menu (scope 'tab') or one of its folders
+    // while `marks` (seenMark) were its updated lists: their dot there stays
+    // away until another list, or a newer version of one, is updated.
+    async function markListsSeen(scope, marks) {
+        await set({ [LISTS_SEEN_PREFIX + scope]: marks });
     }
 
     // --- bundles ------------------------------------------------------------------
@@ -109,13 +163,14 @@
         return marks && typeof marks === 'object' ? marks : {};
     }
 
-    // A bundle job that ran to its end: its capsules get the IGNORED badge. The
-    // oldest marks go past IGNORED_BUNDLES_MAX.
-    function markBundleDone(job) {
+    // A bundle job that ran to its end: its capsules get the IGNORED badge, and
+    // so do `ignored` ({ appid: reason }, the drainer's word for which of its
+    // games are on Steam's list). The oldest marks go past IGNORED_BUNDLES_MAX.
+    function markBundleDone(job, ignored) {
         if (!job || !BUNDLE_KEY_RE.test(String(job.curatorId))) return Promise.resolve();
         return bundleSerial(async () => {
             const marks = await getBundleMarks();
-            marks[job.curatorId] = { ts: Date.now(), appids: (job.appids || []).map(String) };
+            marks[job.curatorId] = { ts: Date.now(), appids: (job.appids || []).map(String), ignored: ignored || {} };
             const keep = Object.keys(marks).sort((a, b) => (marks[b].ts || 0) - (marks[a].ts || 0))
                 .slice(0, IGNORED_BUNDLES_MAX);
             const next = {};
@@ -124,14 +179,24 @@
         });
     }
 
-    // Games rolled back: a bundle with any of them in it is no longer all ignored.
+    // Games rolled back: a bundle with any of them in it is no longer all
+    // ignored. Its other games stay badged: the mark stays, with the games
+    // rolled back out of it and `partial` set, which badges no capsule.
     function unmarkBundlesWith(appids) {
         const gone = new Set((appids || []).map(String));
         return bundleSerial(async () => {
             const marks = await getBundleMarks();
             const hit = Object.keys(marks).filter(k => (marks[k].appids || []).some(a => gone.has(String(a))));
             if (!hit.length) return;
-            for (const k of hit) delete marks[k];
+            for (const k of hit) {
+                const left = Object.keys(marks[k].ignored || {}).filter(a => !gone.has(a));
+                if (!left.length) { delete marks[k]; continue; }
+                const ignored = {};
+                for (const a of left) ignored[a] = marks[k].ignored[a];
+                marks[k] = Object.assign({}, marks[k], {
+                    appids: (marks[k].appids || []).map(String).filter(a => !gone.has(a)), ignored, partial: true,
+                });
+            }
             await set({ [IGNORED_BUNDLES_KEY]: marks });
         });
     }
@@ -219,11 +284,11 @@
     }
 
     window.ILAP.Curator.DoneMarks = Object.freeze({
-        markPresetDone, unmarkPresets, presetMarks, presetMarksOf, markPresetSeen,
+        markPresetDone, presetDoneWrite, unmarkPresets, parkedLists, clearParked, autoLists, setAuto, presetMarks, presetMarksOf, seenMark, markListsSeen,
         getBundleMarks, markBundleDone, unmarkBundlesWith,
         listNames, noteListName,
         markAiRefused, aiRefusedNow, aiHeld, withRefusal,
-        PRESET_DONE_PREFIX, PRESET_SEEN_PREFIX, IGNORED_BUNDLES_KEY, IGNORED_BUNDLES_MAX, BUNDLE_KEY_RE,
+        PRESET_DONE_PREFIX, PRESET_AUTO_PREFIX, MAX_PARKED_KEY, LISTS_SEEN_PREFIX, IGNORED_BUNDLES_KEY, IGNORED_BUNDLES_MAX, BUNDLE_KEY_RE,
         LIST_NAMES_KEY, LIST_NAMES_MAX,
         AI_REFUSED_KEY, AI_REFUSED_MS, AI_REFUSED_MAX,
     });

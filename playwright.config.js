@@ -59,7 +59,7 @@ module.exports = defineConfig({
       // Headless because nothing here needs a real extension host, and retried
       // because every assertion is one live page load away from a network hiccup.
       name: 'canary',
-      testMatch: /canary[\/].*\.spec\.js/,
+      testMatch: /canary[\\/].*\.spec\.js/,
       timeout: 60 * 1000,
       retries: 2,
       use: {
@@ -87,7 +87,7 @@ module.exports = defineConfig({
       // The canary is excluded here as well as by its own testMatch: it needs no
       // extension and no session, so running it inside the headed extension
       // project would only make it slower and flakier than it has to be.
-      testIgnore: /auth\.setup\.spec\.js|canary[\/]|slow-machine[\\/]/,
+      testIgnore: /auth\.setup\.spec\.js|canary[\\/]|slow-machine[\\/]/,
       // 75 s, over the 30 s default, because the heaviest Manual-Ignore specs
       // spend their budget in three sequential live waits, not one: a storefront
       // widget hydrating (15 s), the deferred swipe reaching its POST
@@ -176,7 +176,7 @@ module.exports = defineConfig({
         /auth\.setup\.spec\.js/,
         // The canary asserts Steam's markup, not our rendering of it — one
         // engine is enough, and it has its own project.
-        /canary[\/]/,
+        /canary[\\/]/,
         // Slowed over CDP, which Firefox does not have.
         /slow-machine[\\/]/,
         /\.unit\.spec\.js$/,

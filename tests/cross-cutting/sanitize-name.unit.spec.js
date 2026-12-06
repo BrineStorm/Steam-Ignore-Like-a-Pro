@@ -110,7 +110,7 @@ test.describe('serialChain (unit)', () => {
         const serial = loadILAP().serialChain();
         const failed = serial(async () => { throw new Error('write failed'); });
         const next = serial(async () => 'still runs');
-        await expect(failed).rejects.toThrow('write failed');
+        await expect(Promise.resolve(failed)).rejects.toThrow('write failed');
         expect(await next).toBe('still runs');
     });
 

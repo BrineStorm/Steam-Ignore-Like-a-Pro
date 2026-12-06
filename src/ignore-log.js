@@ -4,14 +4,19 @@
 
     // Every ignore this extension performed, with a timestamp: the undo feature's
     // data (Steam's rgIgnoredApps has no dates).
-    //   { appid, name?, ts, source, curatorId?, auto?, undoneAt?, skipped? }
+    //   { appid, name?, ts, source, curatorId?, auto?, dlcOf?, undoneAt?, skipped? }
     // source ∈ 'mi' | 'eq' | 'dq' | 'curator'. A built-in list's and a bundle
     // job's ignores are 'curator' too, with curatorId 'preset_<key>', or
     // 'bundle_<id>' / 'sub_<id>'. A bundle's app that went into the MI job is
     // 'mi' with the bundle's curatorId, and a game the AI tab's HIGH level shot
     // while browsing is 'mi' with `auto`. `undoneAt`: rolled back, kept so a
     // later undo does not repeat it. `skipped` ('unavailable' | 'failed'): a drain
-    // could not ignore it; inert for every undo selector.
+    // could not ignore it; inert for every undo selector. 'blue' and 'dedupe'
+    // send nothing either: a game a built-in list took off stayed Played
+    // Elsewhere, or a job found a list's game already ignored and wants it too
+    // (src/preset-run.js removalsOf). `dlcOf`: a DLC that
+    // followed its game (src/dlc.js), passed by the undo selectors too: an undo
+    // takes it along with its game.
     // A creator ignore or its rollback is { creator, name?, ignore, ts, source:
     // 'creator' }: no appid, so every selector below passes it by, and it
     // never counts as a game.
@@ -42,9 +47,10 @@
     // The log array is ordered oldest → newest (append at the end).
 
     // Entries still eligible for undo: not yet rolled back, actually ignored
-    // (a skipped entry records a refusal, not an ignore).
+    // (a skipped entry records a refusal, not an ignore), and no DLC that
+    // followed its game.
     function undoable(log) {
-        return (log || []).filter(e => e && e.appid && !e.undoneAt && !e.skipped);
+        return (log || []).filter(e => e && e.appid && !e.undoneAt && !e.skipped && !e.dlcOf);
     }
 
     // Unique appids of the last `n` undoable entries, newest first. A re-ignored
@@ -73,6 +79,26 @@
             if (seen.has(appid)) continue;
             seen.add(appid);
             out.push(appid);
+        }
+        return out;
+    }
+
+    // The DLCs the log has still following each of `games` (appid strings): a
+    // DLC whose newest entry is a live follow of that game. A Map of game to
+    // DLC appid strings. An undo takes them whatever the DLC switch says now,
+    // since they went with the game.
+    function followersOf(log, games) {
+        const want = new Set((games || []).map(String));
+        const newest = new Map();
+        for (const e of log || []) {
+            if (e && e.appid && !e.skipped) newest.set(String(e.appid), e);
+        }
+        const out = new Map();
+        for (const [appid, e] of newest) {
+            const game = e.dlcOf ? String(e.dlcOf) : '';
+            if (!want.has(game) || e.undoneAt) continue;
+            if (!out.has(game)) out.set(game, []);
+            out.get(game).push(appid);
         }
         return out;
     }
@@ -111,17 +137,26 @@
     // The three above for every appid in one pass: appid -> newest time. The
     // drainer asks them on every dedupe skip, so it reads these maps, not the log.
     // A live ignore with no ts is kept as 0: it still exists for reIgnoredAfter.
+    // `by`: the curatorId of the newest live ignore ('' for none), `claimed`:
+    // the newest 'dedupe' skip.
     function timesIndex(log) {
         const ignored = new Map();
         const undone = new Map();
+        const claimed = new Map();
+        const by = new Map();
         const bump = (map, appid, at) => { if (!map.has(appid) || at > map.get(appid)) map.set(appid, at); };
         for (const e of (log || [])) {
             if (!e || !e.appid) continue;
             const appid = String(e.appid);
             if (e.undoneAt > 0) bump(undone, appid, e.undoneAt);
-            else if (!e.undoneAt && !e.skipped) bump(ignored, appid, e.ts || 0);
+            else if (e.skipped === 'dedupe') bump(claimed, appid, e.ts || 0);
+            else if (!e.undoneAt && !e.skipped) {
+                const at = e.ts || 0;
+                if (!ignored.has(appid) || at >= ignored.get(appid)) by.set(appid, String(e.curatorId || ''));
+                bump(ignored, appid, at);
+            }
         }
-        return { ignored, undone };
+        return { ignored, undone, claimed, by };
     }
 
     // Newest undoneAt among entries staged from this curator within `windowMs`
@@ -257,7 +292,9 @@
             : { creator: String(entry.creator), ignore: !!entry.ignore, ts: entry.ts || Date.now(), source: entry.source };
         if (entry.name) safe.name = window.ILAP.Sanitizer.sanitizeName(entry.name);
         if (entry.curatorId) safe.curatorId = String(entry.curatorId);
-        if (entry.auto) safe.auto = true;
+        // 'tag' for the Tags tab's shot, true for the AI tab's (list-frame.js).
+        if (entry.auto) safe.auto = entry.auto === 'tag' ? 'tag' : true;
+        if (entry.dlcOf) safe.dlcOf = String(entry.dlcOf);
         if (entry.skipped) safe.skipped = String(entry.skipped);
         return serialized(async () => {
             const index = await loadIndex();
@@ -366,7 +403,7 @@
             for (const e of copy.chunks.get(seq) || []) if (e && String(e.appid) === appid) own.push(e);
         }
         const t = timesIndex(own);
-        for (const map of ['ignored', 'undone']) {
+        for (const map of ['ignored', 'undone', 'claimed', 'by']) {
             if (t[map].has(appid)) copy[map].set(appid, t[map].get(appid));
             else copy[map].delete(appid);
         }
@@ -511,12 +548,18 @@
             lastIgnoredAt: async (appid) => (await load()).ignored.get(String(appid)) || 0,
             lastUndoneAt: async (appid) => (await load()).undone.get(String(appid)) || 0,
             wasReIgnoredAfter: async (appid, ts) => liveIgnoreAfter(await load(), appid, ts),
+            // Who ignored the game last and when, and its newest 'dedupe' skip.
+            ownerOf: async (appid) => {
+                const c = await load();
+                const id = String(appid);
+                return { by: c.by.get(id) || '', at: c.ignored.get(id) || 0, claimedAt: c.claimed.get(id) || 0 };
+            },
         };
     }
 
     window.ILAP.IgnoreLog = {
         // pure
-        undoable, snapshotLastN, snapshotSince, undoableCount,
+        undoable, snapshotLastN, snapshotSince, followersOf, undoableCount,
         reIgnoredAfter, lastIgnoredAt, lastUndoneAt, lastUndoneForCurator, markedUndone,
         appendPlan, chunkedPlan,
         // storage

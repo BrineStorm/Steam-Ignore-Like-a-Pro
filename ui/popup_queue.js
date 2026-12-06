@@ -55,10 +55,11 @@
         //   rows             what a strip says (popup_queue_rows.js)
         //   presetLabel(key) a built-in list's name (popup_presets.js)
         //   currentCurator() the curator of the page this surface is on, or null
+        //   stopAuto(key)    turns a built-in list's ⟳ off (DoneMarks.setAuto)
         // `opts.onToggle()`: the drawer has started to open or shut (the
         // lists' window in the widget moves out from under it or back).
         constructor(root, opts) {
-            for (const dep of ['store', 'settings', 'rows', 'presetLabel', 'currentCurator']) {
+            for (const dep of ['store', 'settings', 'rows', 'presetLabel', 'currentCurator', 'stopAuto']) {
                 if (!opts || !opts[dep]) throw new TypeError('[ILAP] QueueManager needs opts.' + dep);
             }
             this.root = root;
@@ -110,9 +111,16 @@
                 this.list.addEventListener('mouseover', (e) => {
                     const box = e.target.closest && e.target.closest('.queue-job-namebox');
                     if (!box) return;
-                    const name = box.querySelector('.queue-job-name');
+                    const name = box.querySelector('.queue-job-label') || box.querySelector('.queue-job-name');
                     box.classList.toggle('is-cut', !!name && name.scrollWidth > name.clientWidth);
                 });
+                // A locked Remove's tip (a MAX job's), on hover or focus (_lockTip).
+                const lockTip = (e) => this._lockTip(e.target.closest && e.target.closest('.queue-act-del[aria-disabled="true"]'));
+                this.list.addEventListener('mouseover', lockTip);
+                this.list.addEventListener('focusin', lockTip);
+                this.list.addEventListener('mouseleave', () => this._lockTip(null));
+                this.list.addEventListener('focusout', () => this._lockTip(null));
+                if (this.inner) this.inner.addEventListener('scroll', () => this._lockTip(null));
             }
             if (this.btn) {
                 // Opened from the keyboard (a click with no pointer, detail 0),
@@ -166,6 +174,27 @@
                 this.beside ? 'unroll-left' : 'unroll');
             if (this.opts.onToggle) this.opts.onToggle();
             await slid;
+        }
+
+        // A locked Remove's tip, under its button, or over it where the window
+        // has no room below. It sits in the drawer, out of the strips' scroll
+        // box, which would cut it. null hides it.
+        _lockTip(btn) {
+            let tip = this.drawer && this.drawer.querySelector(':scope > .queue-lock-tip');
+            if (!btn) { if (tip) tip.classList.remove('is-on'); return; }
+            if (!tip) {
+                tip = document.createElement('div');
+                tip.className = 'queue-lock-tip';
+                tip.setAttribute('role', 'tooltip');
+                this.drawer.appendChild(tip);
+            }
+            tip.textContent = t('queue_max_locked');
+            const d = this.drawer.getBoundingClientRect();
+            const b = btn.getBoundingClientRect();
+            const below = b.bottom + 4 + tip.offsetHeight <= window.innerHeight - VIEWPORT_MARGIN;
+            tip.style.right = (d.right - b.right) + 'px';
+            tip.style.top = (below ? b.bottom - d.top + 4 : b.top - d.top - 4 - tip.offsetHeight) + 'px';
+            tip.classList.add('is-on');
         }
 
         // The block's lower edge in the viewport while it is out beside the
@@ -246,7 +275,7 @@
         _onAction(e) {
             if (!e.isTrusted) return; // real clicks only — not page-synthesized events
             const btn = e.target.closest('.queue-act');
-            if (!btn) return;
+            if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
             const id = btn.dataset.jobId;
             const act = btn.dataset.act;
             // Nothing awaits a click: in the widget, a rejected storage write (an
@@ -257,7 +286,12 @@
                 this.render(this._lastStore);
             } else if (act === 'confirm') {
                 this._confirmId = null;
+                // A built-in list's job taken out turns its ⟳ off, or the
+                // auto-update would queue it again at once (src/preset-run.js).
+                const queued = ((this._lastStore || {})[this.store.QUEUE_KEY]) || [];
+                const job = Array.isArray(queued) ? queued.find(j => j && j.id === id) : null;
                 this._foldRows([btn.closest('.queue-job')])
+                    .then(() => (job && job.presetKey ? this.opts.stopAuto(job.presetKey) : null))
                     .then(() => this.store.removeJob(id))
                     .catch(swallow)
                     .finally(() => this._leaving.delete(id));
@@ -577,7 +611,7 @@
         _nameWidth() {
             this._ctx = this._ctx || document.createElement('canvas').getContext('2d');
             this._ctx.font = '700 12px ' + getComputedStyle(this.list).fontFamily;
-            const sample = this.presetLabel('ai_' + new Date().getFullYear());
+            const sample = this.presetLabel(window.ILAP.AI_LIST_PREFIX + new Date().getFullYear());
             return Math.ceil(this._ctx.measureText(sample).width) + 1;
         }
 

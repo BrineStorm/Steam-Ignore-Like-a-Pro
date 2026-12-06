@@ -59,6 +59,11 @@
     const ZIGZAG_HYST = 12;      // px of counter-travel before a reversal counts
     const ZIGZAG_LEG_MIN = 30;   // px each leg must cover for the gesture to fire
 
+    // The path a gesture drew, for its trail (shot.js GestureTrail): a point
+    // once the pointer is this far from the last, and no more than this many.
+    const PATH_STEP = 4;
+    const PATH_MAX = 400;
+
     class ZigzagTracker {
         reset(x) {
             this.legStartX = x;
@@ -110,6 +115,7 @@
             this.isSwiping = false;
             this.blockNextMenu = false;
             this.zigzag = new ZigzagTracker();
+            this.path = [];              // page coordinates, [x, y] pairs
 
             this.onGestureCallback = null;
             this.onMenuAtPress = null;
@@ -147,6 +153,18 @@
             this.startEl = e.target;
             this.isSwiping = true;
             this.zigzag.reset(e.clientX);
+            this.path = [];
+            this._track(e);
+        }
+
+        // The pointer's place on the page, so the trail stays where it was
+        // drawn when the page scrolls.
+        _track(e) {
+            const x = e.clientX + window.scrollX;
+            const y = e.clientY + window.scrollY;
+            const last = this.path[this.path.length - 1];
+            if (last && Math.hypot(x - last[0], y - last[1]) < PATH_STEP) return;
+            if (this.path.length < PATH_MAX) this.path.push([x, y]);
         }
 
         // Only sampled while the button is down, so an idle page pays nothing but
@@ -154,12 +172,14 @@
         onMouseMove(e) {
             if (!this.isSwiping || !e.isTrusted) return;
             this.zigzag.move(e.clientX);
+            this._track(e);
         }
 
         onMouseUp(e) {
             if (!e.isTrusted) return; // a synthetic mouseup must not complete a gesture
             if (!this.isSwiping || e.button !== 2) return;
             this.isSwiping = false;
+            this._track(e);
 
             const config = this.configService.get();
             if (!config.enabled) return;
@@ -202,7 +222,7 @@
 
             this.blockNextMenu = true;
             if (this.onGestureCallback) {
-                this.onGestureCallback(Object.assign({ startEl: this.startEl }, payload));
+                this.onGestureCallback(Object.assign({ startEl: this.startEl, path: this.path }, payload));
             }
             return true;
         }

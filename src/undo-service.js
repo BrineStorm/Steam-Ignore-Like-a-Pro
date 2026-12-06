@@ -9,7 +9,9 @@
     // ignoring while an undo drains creates no moving target. It rides the
     // existing curator queue (same 3-job cap, lease/handoff, Pause/Remove,
     // cursor keys); the drainer branches on `type: 'undo'` to POST remove=1.
-    // Store + log are injected so the outcome branching unit-tests with stubs.
+    // Each game is followed by the DLCs the log has following it
+    // (IgnoreLog.followersOf). Store + log are injected so the outcome
+    // branching unit-tests with stubs.
 
     window.ILAP = window.ILAP || {};
 
@@ -46,8 +48,21 @@
         // `scope` is what the user asked for, kept on the job for its name in the
         // queue (popup_queue.js): { n } for a count, { n, unit } for a time.
         async _stage(snapshot, scope) {
-            const appids = snapshot(await this.log.getLog());
-            if (appids.length === 0) return { kind: 'empty' };
+            const log = await this.log.getLog();
+            const games = snapshot(log);
+            if (games.length === 0) return { kind: 'empty' };
+            // A DLC in the snapshot on its own, or taken by an earlier game, stays where it is.
+            const followers = this.log.followersOf(log, games);
+            const listed = new Set(games);
+            const appids = [];
+            for (const game of games) {
+                appids.push(game);
+                for (const dlc of followers.get(game) || []) {
+                    if (listed.has(dlc)) continue;
+                    listed.add(dlc);
+                    appids.push(this.store.followerItem(dlc, game));
+                }
+            }
             const snapshotTs = Date.now();
             const id = 'job_undo_' + snapshotTs;
 

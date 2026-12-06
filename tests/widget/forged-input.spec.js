@@ -97,7 +97,6 @@ test.describe('on-page widget — forged selects inside a real pick', () => {
 
     const SETTINGS = {
         [STATE_KEY]: 0, [PIN_KEY]: false,
-        ilap_popup_tab: 'settings', ilap_mi_open: true, ilap_dq_open: false,
         ilap_shortcut_key: 'swipeRight', ilap_platform_key: 'swipeLeft',
         ilap_unignore_key: 'zigzag', ilap_lang: 'en',
     };
@@ -108,6 +107,8 @@ test.describe('on-page widget — forged selects inside a real pick', () => {
         await page.reload();
         await page.locator('.ilap-launcher').click();
         await expect(page.locator('.ilap-panel')).toHaveClass(/open/);
+        await page.locator('#settings-btn').click();
+        await expect(page.locator('#popup-root')).toHaveClass(/\bset-in\b/);
         await expect(page.locator('#default-key-display')).toBeVisible();
     }
 
@@ -160,26 +161,32 @@ test.describe('on-page widget — forged selects inside a real pick', () => {
             .toBe('swipeRight');
     });
 
-    // A section's state is a stored setting: a forged click on its heading opens
-    // nothing and writes nothing, a real one does both.
-    test('a section heading refuses a forged click, and takes a real one', async ({ context, page }) => {
+    // The settings screen moves on real clicks only: a forged click on the
+    // back arrow or the gear moves nothing, a real one does.
+    test('the back arrow and the gear refuse a forged click, and take a real one', async ({ context, page }) => {
         await openPanel(context, page);
-        expect(await pageClick(page, '#dq-section > summary')).toBe('clicked');
-        await page.waitForTimeout(1000);
-        const stored = await getExtensionStorage(context, ['ilap_dq_open', 'ilap_mi_open']);
-        expect(stored.ilap_dq_open, 'the page must not open a section').toBe(false);
-        expect(stored.ilap_mi_open, 'the page must not shut one either').toBe(true);
+        const root = page.locator('#popup-root');
+        expect(await pageClick(page, '#settings-back')).toBe('clicked');
+        await page.waitForTimeout(800);
+        await expect(root, 'the page must not shut the settings').toHaveClass(/\bset-in\b/);
+        await page.locator('#settings-back').click();
+        await expect(page.locator('#settings-layer')).toBeHidden();
 
-        await page.locator('#dq-section-title').click();
-        await expect.poll(async () => (await getExtensionStorage(context, ['ilap_dq_open'])).ilap_dq_open,
-            { timeout: 8000 }).toBe(true);
+        expect(await pageClick(page, '#settings-btn')).toBe('clicked');
+        await page.waitForTimeout(800);
+        await expect(page.locator('#settings-layer'), 'the page must not open the settings').toBeHidden();
+        await page.locator('#settings-btn').click();
+        await expect(root).toHaveClass(/\bset-in\b/);
     });
 
     // The language grid has no select: a language is a button, and only a
     // real click on it is taken.
     test('the language grid refuses a forged click, and takes a real one', async ({ context, page }) => {
         await openPanel(context, page);
-        await page.locator('#tab-lang').click();
+        expect(await pageClick(page, '#set-tab-lang')).toBe('clicked');
+        await page.waitForTimeout(800);
+        await expect(page.locator('#set-tab-lang'), 'the page must not turn the page').toHaveAttribute('aria-selected', 'false');
+        await page.locator('#set-tab-lang').click();
         await expect(page.locator('.lang-opt[data-lang="fr"]')).toBeVisible();
         expect(await pageClick(page, '.lang-opt[data-lang="fr"]')).toBe('clicked');
         await page.waitForTimeout(1000);

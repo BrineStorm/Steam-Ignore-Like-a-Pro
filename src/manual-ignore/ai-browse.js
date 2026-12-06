@@ -48,11 +48,14 @@
     const SLACK = 1;
     // The strip under the game on a Classic Discovery Queue page ("More like this").
     const QUEUE_STRIP = '.related_items_ctn';
+    // A demo's name less its "Demo" ("Foo Demo", "Foo - Demo", "Foo (Demo)"),
+    // for the game it belongs to. Only a word of its own ("Pandemo" stays).
+    const gameName = (name) => String(name || '').replace(/\s*[-–—:]?\s*\(?\s*\bdemo\s*\)?\s*$/i, '') || name;
     // The games the user un-ignored by hand (a badge click or the solo un-ignore
     // gesture), as appid strings: the switch never shoots them again. An Undo
     // rollback writes nothing here. One write at a time in a tab. Across tabs a
     // lost update only lets a game be shot once more.
-    const SPARED_KEY = 'ilap_ai_spared';
+    const SPARED_KEY = window.ILAP.AI_SPARED_KEY;
     const spareWrites = window.ILAP.serialChain();
     const AiSpared = {
         KEY: SPARED_KEY,
@@ -162,13 +165,17 @@
         // deps:
         //   links() → the page's `a[href*="/app/"]` (in linkScope)
         //   pageAppid: the appid of the game page open, or null
+        //   auto: what each queued entry's `auto` says, true for the AI tab and
+        //     'tag' for the Tags tab (the frame on the game's page names it)
         //   ready(link) → its capsule is in view and loaded; watch(link): tell when it is
         //   isEnabled() → the master switch
         //   isLoggedIn() → Promise<bool>
-        //   aiGames(keep) → Promise<Set of appid numbers> (ILAP.aiGames over the
-        //     built-in lists)
-        //   aiKinds() → Promise<Map appid number → 'translation' | 'ingame'>
-        //     (ILAP.aiKinds), the AI use a game's flag names
+        //   aiGames(keep, appids) → Promise<Set of appid numbers> (ILAP.aiGames
+        //     over the built-in lists), `appids` the games the page links to
+        //     (the Tags tab's games are looked up among them, tag-games.js)
+        //   aiKinds(appids) → Promise<Map appid number → 'translation' | 'ingame'
+        //     | 'tag:<id>'> (ILAP.aiKinds), what a game's flag names
+        //   aiDemos() → Promise<Map demo appid number → game appid number> (ILAP.aiDemos)
         //   readAccount() → Promise<userdata map with .owned and .wishlist, or null>
         //   readSpared(readAt) → Promise<{ hand, refused, own }>, the Sets of appids
         //     to leave unshot: un-ignored by hand, refused by Steam lately, and queued
@@ -177,7 +184,7 @@
         //     capsule Steam already greys out
         //   nameOf(appid, link) → the name the page shows
         //   enqueue(entries) → Promise<{ kind }> (Store.enqueueMiMany)
-        //   onQueued(appid, links, index, ts, landed): the badge and the shot,
+        //   onQueued(appid, links, index, ts, landed, kind): the badge and the shot,
         //     landed() just before the badge, false when the badge must not go on
         //   tag(link, appid, blur, kind, flag): the AI flag on its capsule when
         //     `flag`, and the blur
@@ -185,13 +192,16 @@
         constructor(deps) {
             // Every hook is required, as for IgnoreManager: this one queues
             // ignores with no gesture, so a slip in its wiring fails here.
-            for (const fn of ['links', 'ready', 'watch', 'isEnabled', 'isLoggedIn', 'aiGames', 'aiKinds', 'readAccount',
+            for (const fn of ['links', 'ready', 'watch', 'isEnabled', 'isLoggedIn', 'aiGames', 'aiKinds', 'aiDemos', 'readAccount',
                 'readSpared', 'skip', 'nameOf', 'enqueue', 'onQueued', 'tag', 'untag']) {
                 if (typeof deps[fn] !== 'function') throw new TypeError('[ILAP] AiBrowse needs deps.' + fn);
             }
             this.d = deps;
+            this.auto = deps.auto === 'tag' ? 'tag' : true;
             this.level = 0;
-            this.keep = { translation: false, ingame: false };
+            this.keep = { translation: false, ingame: false, removed: false };
+            // The Tags tab's picked tags and depth, as one string ('' for the AI tab).
+            this.key = '';
             // Games looked at on this page, and those of them this tab queued.
             this.seen = new Set();
             this.queued = new Set();
@@ -207,13 +217,15 @@
             this._again = false;
         }
 
-        // The level (normalized) and the AI tab's boxes, from storage.
-        setOptions({ level, keep }) {
-            const next = { translation: keep.translation === true, ingame: keep.ingame === true };
-            const keepChanged = next.translation !== this.keep.translation || next.ingame !== this.keep.ingame;
+        // The level (normalized) and the AI tab's boxes, from storage. `key`
+        // stands for the Tags tab's picked tags and depth.
+        setOptions({ level, keep, key = '' }) {
+            const next = { translation: keep.translation === true, ingame: keep.ingame === true, removed: keep.removed === true };
+            const keepChanged = Object.keys(next).some(kind => next[kind] !== this.keep[kind]) || key !== this.key;
             const levelChanged = level !== this.level;
             this.level = level;
             this.keep = next;
+            this.key = key;
             // A box ticked or cleared changes which games count, so the games
             // this tab passed over are looked at again.
             if (keepChanged) this.seen = new Set(this.queued);
@@ -238,7 +250,13 @@
 
         async _scanOnce() {
             if (this.level < LOW || !this.d.isEnabled()) return;
-            const [ai, kinds] = await Promise.all([this.d.aiGames(this.keep), this.d.aiKinds()]);
+            const appids = new Set();
+            for (const link of this.d.links()) {
+                const m = APP_RE.exec(link.getAttribute('href') || '');
+                if (m && m[1] !== this.d.pageAppid) appids.add(m[1]);
+            }
+            const pageGames = Array.from(appids);
+            const [ai, kinds, demos] = await Promise.all([this.d.aiGames(this.keep, pageGames), this.d.aiKinds(pageGames), this.d.aiDemos()]);
             if (this.level < LOW || !this.d.isEnabled()) return;
             const blur = this.level >= MEDIUM;
             const kindOf = (appid) => kinds.get(Number(appid)) || 'ai';
@@ -250,7 +268,7 @@
                 if (appid === this.d.pageAppid || !ai.has(Number(appid))) continue;
                 if (link.closest && link.closest('dialog')) continue;
                 // A game still to be shot is blurred once its shot lands (_landed).
-                const shootable = this.level === HIGH && !this.seen.has(appid)
+                const shootable = this.level >= HIGH && !this.seen.has(appid)
                     && !this.d.skip(link, appid) && !this._spent(appid);
                 this.d.tag(link, appid, blur && !shootable && !this.landing.has(appid), kindOf(appid), this._flags(appid));
                 if (!shootable) continue;
@@ -271,9 +289,16 @@
             if (!spared || !this._active()) return;
             this.hand = spared.hand;
 
+            // A demo of a game the user wishlisted or spared by hand is spared
+            // with it: ignoring the demo would hide the game's free try.
+            const keptGame = (appid) => {
+                const game = demos.get(Number(appid));
+                return !!game && (account.wishlist.has(String(game)) || spared.hand.has(String(game)));
+            };
             const shoot = [];
             for (const [appid, links] of found) {
-                if (this._spent(appid) || spared.hand.has(appid) || spared.refused.has(appid) || spared.own.has(appid)) {
+                if (this._spent(appid) || spared.hand.has(appid) || spared.refused.has(appid) || spared.own.has(appid)
+                    || keptGame(appid)) {
                     this.seen.add(appid);
                     // Left unshot, so blurred now.
                     for (const l of links) this.d.tag(l, appid, true, kindOf(appid), this._flags(appid));
@@ -283,8 +308,22 @@
             }
             if (!shoot.length) return;
 
+            // A shot demo ignores its game too, with no shot of its own: Steam
+            // keeps showing the demo of an ignored game (Top Demos on a tag's
+            // page), and the game itself may never come up.
+            const left = (appid) => this.queued.has(appid) || this._spent(appid)
+                || spared.hand.has(appid) || spared.refused.has(appid) || spared.own.has(appid);
+            const taken = new Set(shoot.map(s => s.appid));
+            const games = [];
+            for (const s of shoot) {
+                const game = demos.get(Number(s.appid));
+                if (!game || taken.has(String(game)) || left(String(game))) continue;
+                taken.add(String(game));
+                games.push({ appid: String(game), name: gameName(s.name) });
+            }
+
             const ts = Date.now();
-            const outcome = await this.d.enqueue(shoot.map(s => ({ appid: s.appid, name: s.name, reason: 0, ts, auto: true })));
+            const outcome = await this.d.enqueue(shoot.concat(games).map(s => ({ appid: s.appid, name: s.name, reason: 0, ts, auto: this.auto })));
             if (!outcome || outcome.kind !== 'added') {
                 // No room: the queue waits (a 429 penalty, a halted route) and
                 // the switch has its share of it (Store.AUTO_SHARE). Nothing is
@@ -296,8 +335,12 @@
                 this.seen.add(s.appid);
                 this.queued.add(s.appid);
                 this.landing.add(s.appid);
-                this.d.onQueued(s.appid, s.links, i, ts, () => this._landed(s.appid, s.links, s.kind));
+                this.d.onQueued(s.appid, s.links, i, ts, () => this._landed(s.appid, s.links, s.kind), s.kind);
             });
+            for (const g of games) {
+                this.seen.add(g.appid);
+                this.queued.add(g.appid);
+            }
         }
 
         // The games un-ignored by hand, as storage has them now (another tab
@@ -337,7 +380,7 @@
         }
 
         _active() {
-            return this.level === HIGH && this.d.isEnabled();
+            return this.level >= HIGH && this.d.isEnabled();
         }
 
         // One userdata read per page. One with no library or wishlist is no
@@ -363,12 +406,16 @@
     //   strategies   ContainerStrategyProvider (containers.js)
     //   marks        { isMarked(link, appid), markAuto(appid, ts) } (IgnoreManager)
     //   tags         { tag(link, appid, blur, kind, flag), untag() } (ai-marks.js)
-    //   isEnabled, isLoggedIn, aiGames, aiKinds, readAccount, readSpared, enqueue: AiBrowse's
+    //   isEnabled, isLoggedIn, aiGames, aiKinds, aiDemos, readAccount, readSpared, enqueue: AiBrowse's
     //   nameOf(appid, el) → the name the page shows around `el`
     //   countShot() → counts a game shot and answers its number (ShotAnimator)
     //   requestScan() → a scan, fire-and-forget
     //   settings     src/settings-schema.js
     //   ShotAnimator the class (shot.js)
+    //   shot         a style for good, 'tag' for the Tags tab's games (shot.js),
+    //                else the AI tab's droplist sets it (setShot)
+    //   shotRank(appid, kind) → the number the 'tag' stamp shows, 0 for none (optional)
+    //   auto         'tag' for the Tags tab's queued entries (AiBrowse), else true
     // Returns { browse, setShot(style), setAnim(on), untag() }: the scan, the
     // shot's style and animation setters, and the AI marks off the page (the
     // master switch went off).
@@ -384,16 +431,19 @@
         };
         // What a shot draws on: the capsule, or a wide row's cover.
         const cover = (link) => deps.strategies.coverOf(capsule(link));
-        const { DEFAULTS, SHOT_EMOJI } = deps.settings;
-        let style = DEFAULTS.AI_SHOT;
+        const { DEFAULTS, SHOT_EMOJI, SHOT_EMOJI_WINTER } = deps.settings;
+        // 'random' deals the winter emoji a little more often: half of them,
+        // picked anew each round, come twice in it.
+        const emojiPool = () => SHOT_EMOJI.concat(SHOT_EMOJI_WINTER.filter(() => Math.random() < 0.5));
+        let style = deps.shot || DEFAULTS.AI_SHOT;
         let emoji = DEFAULTS.AI_SHOT_EMOJI;
         let anim = true;
         const shots = new deps.ShotAnimator({
             style: () => style,
             emoji: () => emoji,
-            emojiPool: () => SHOT_EMOJI,
+            emojiPool,
             countShot: deps.countShot,
-            // The animation turned off in the AI tab works as reduced motion.
+            // The animation turned off in its tab works as reduced motion.
             reduceMotion: () => !anim || window.matchMedia('(prefers-reduced-motion: reduce)').matches,
             target: cover,
         });
@@ -423,20 +473,23 @@
                 return root ? root.querySelectorAll('a[href*="/app/"]') : [];
             },
             pageAppid: pageApp ? pageApp[1] : null,
+            auto: deps.auto,
             ready: (link) => viewport.ready(link),
             watch: (link) => viewport.watch(link),
             isEnabled: deps.isEnabled,
             isLoggedIn: deps.isLoggedIn,
             aiGames: deps.aiGames,
             aiKinds: deps.aiKinds,
+            aiDemos: deps.aiDemos,
             readAccount: deps.readAccount,
             readSpared: deps.readSpared,
             skip: (link, appid) => deps.marks.isMarked(link, appid),
             nameOf: (appid, link) => deps.nameOf(appid, capsule(link)),
             enqueue: deps.enqueue,
             // The AI blur first, so a badge's own blur or veil comes in under it softly.
-            onQueued: (appid, links, index, ts, landed) =>
-                shots.shoot(links, index, () => { if (landed()) deps.marks.markAuto(appid, ts); }),
+            onQueued: (appid, links, index, ts, landed, kind) =>
+                shots.shoot(links, index, () => { if (landed()) deps.marks.markAuto(appid, ts); },
+                    deps.shotRank ? deps.shotRank(appid, kind) : 0),
             tag: deps.tags.tag,
             untag: deps.tags.untag,
         });

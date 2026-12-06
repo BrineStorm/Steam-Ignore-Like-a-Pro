@@ -4,7 +4,7 @@
     "description": "Extension name for Firefox (AMO). Keep the brand \"Steam Ignore Like a Pro\" untranslated; max 50 characters in every language."
   },
   "extNameChrome": {
-    "message": "Steam Ignore Like a Pro — Junk-Free Steam, AI Game Filter & Mass Ignore",
+    "message": "Steam Ignore Like a Pro — Junk-Free Steam, AI Filter & Mass Ignore",
     "description": "Extension name for the Chromium build (Chrome Web Store). Keep the brand untranslated; max 75 characters. Can say more than extName where 50 did not fit."
   },
   "extDescription": {

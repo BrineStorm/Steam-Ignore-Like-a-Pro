@@ -19,6 +19,8 @@ var COMMON_ASSETS = [
     'styles',
     '_locales',
     'data/presets.json',
+    'data/dlc.json',
+    'data/steam-tags.json',
     'LICENSE'
 ];
 
@@ -27,11 +29,13 @@ var COMMON_ASSETS = [
 // its package: dead weight in the upload, and an unreferenced background script
 // is one more thing for a store reviewer to ask about. Removed after the copy
 // rather than filtered during it, so the rule is one list in one place.
+// The same list takes them out of the platform's content scripts (manifestFor).
 // Chromium ships everything.
 var PLATFORM_EXCLUDES = {
     firefox: [
         'src/background.js',   // the MV3 service worker; Firefox loads migrate.js alone
-        'src/sw-handoff.js'    // caches the sessionid FOR that worker (see the file)
+        'src/sw-handoff.js',   // caches the sessionid FOR that worker (see the file)
+        'src/queue-opener.js'  // that worker's; Firefox opens no popup on a page's message
     ]
 };
 
@@ -165,6 +169,19 @@ function readManifest(file) {
     return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 }
 
+// The content scripts are listed once, in the Chromium manifest. Another
+// platform's manifest has none of its own and takes that list less its
+// PLATFORM_EXCLUDES, so a new script is added in one place.
+function manifestFor(browser) {
+    var manifest = readManifest(path.join(PLATFORM_DIR, browser, 'manifest.json'));
+    if (browser !== 'chromium') {
+        var drop = PLATFORM_EXCLUDES[browser] || [];
+        manifest.content_scripts = readManifest(path.join(PLATFORM_DIR, 'chromium', 'manifest.json'))
+            .content_scripts.map(cs => Object.assign({}, cs, { js: (cs.js || []).filter(f => !drop.includes(f)) }));
+    }
+    return manifest;
+}
+
 // Local file header signature: every non-empty zip starts with 'PK\x03\x04'.
 function isZip(file) {
     var fd = fs.openSync(file, 'r');
@@ -226,8 +243,8 @@ function buildPlatform(browser) {
         fs.rmSync(path.join(outputDir, rel), { force: true });
     }
 
+    var manifest = manifestFor(browser);
     if (TEST_MODE) {
-        var manifest = readManifest(manifestPath);
         if (browser === 'chromium') {
             manifest.background = { service_worker: TEST_SW_REL_PATH };
             fs.writeFileSync(path.join(outputDir, TEST_SW_REL_PATH), TEST_SW_CONTENT);
@@ -246,13 +263,11 @@ function buildPlatform(browser) {
                 TEST_BRIDGE_CONTENT
             );
         }
-        fs.writeFileSync(
-            path.join(outputDir, 'manifest.json'),
-            JSON.stringify(manifest, null, 2)
-        );
-    } else {
-        fs.copyFileSync(manifestPath, path.join(outputDir, 'manifest.json'));
     }
+    fs.writeFileSync(
+        path.join(outputDir, 'manifest.json'),
+        JSON.stringify(manifest, null, 2)
+    );
 
     console.log('Build complete: ./dist/' + outputDirName + (TEST_MODE ? ' (TEST)' : ''));
 
@@ -261,15 +276,20 @@ function buildPlatform(browser) {
     }
 }
 
-console.log('Starting Build Process' + (TEST_MODE ? ' (TEST MODE)' : '') + '...');
+// Units read each platform's manifest through manifestFor without building.
+module.exports = { manifestFor };
 
-if (fs.existsSync(PLATFORM_DIR)) {
-    if (!TEST_MODE) {
-        cleanPackages();
+if (require.main === module) {
+    console.log('Starting Build Process' + (TEST_MODE ? ' (TEST MODE)' : '') + '...');
+
+    if (fs.existsSync(PLATFORM_DIR)) {
+        if (!TEST_MODE) {
+            cleanPackages();
+        }
+        buildPlatform('chromium');
+        buildPlatform('firefox');
+    } else {
+        console.error('CRITICAL: platform folder is missing in project root!');
+        process.exit(1);
     }
-    buildPlatform('chromium');
-    buildPlatform('firefox');
-} else {
-    console.error('CRITICAL: platform folder is missing in project root!');
-    process.exit(1);
 }

@@ -1,320 +1,414 @@
 # Directory Structure & Script Load Order
 
+One line per file. The file's own header comment has the details. Storage keys are in [`claude.storage-keys.md`](./claude.storage-keys.md), the facade and the three script worlds in [`claude.architecture.md`](./claude.architecture.md).
+
 ## Directory Structure
 
 ```
 Steam-Ignore-Like-a-Pro/
 ├── platform/
-│   ├── chromium/manifest.json   # MV3 manifest for Chrome/Edge
-│   └── firefox/manifest.json    # MV3 manifest for Firefox
+│   ├── chromium/manifest.json   # MV3 manifest for Chrome/Edge. The ONLY place the content-script list is written
+│   └── firefox/manifest.json    # MV3 manifest for Firefox. build.js writes its content scripts from the Chromium list
 ├── src/
-│   ├── escape.js                # window.ILAP.Sanitizer (+ window.ILAP.newOwnerId, the lease/slot owner id, window.ILAP.serialChain, the per-context write chain the stats, queue, gate, ignore-log and DQ-registry read-modify-writes share, window.ILAP.realInput, the real-input guard the DQ panel, the EQ toast and the automation notice wire their controls through. Pure helpers only)
-│   ├── presets.js               # window.ILAP.loadPresets (data/presets.json, read once per context), aiGames (the AI games of the lists less the kept kinds, the one rule the lists' +, the browsing level and the Classic DQ share) and aiKinds (the AI use the lists know a game for, translation or in game, which the AI flag names). Content script and popup
-│   ├── settings-schema.js       # window.ILAP.Settings: the user settings' storage KEYS, DEFAULTS (the three gesture bindings, the Queue Helper mode), Q_MODES, GESTURES (the three right-button gesture values: what the MI detector checks before cancelling a menu that opens at press), BINDINGS (the six gesture-select values in menu order), OFF, UNIGNORE_KEYS, isOn (absent = on), normalizeShortcut (the legacy ignore-binding values) and normalizeUnignore (null for a value no build wrote). Pure; loaded right after escape.js in content_scripts and popup.html, and in the SW's importScripts — no module spells a settings key or default of its own, and none hand-rolls `!== false` either: a stored switch becomes a real boolean at the reader that fetches it (`ConfigReader._updateInternal`, `master-switch.js`, the popup's `_applyValues`). Also the AI tab's level: AI_LEVEL, AI_LEVELS (Off 0 to Max 4, Max never stored), AI_LEVEL_KEEP (the keep boxes each stored level sets), normalizeAiLevel, AI_SHOT, AI_SHOT_ANIM (the shot's animation, on unless false), SHOTS (the shot styles in menu order) and normalizeShot
-│   ├── stats.js                 # window.ILAP.StatsLogic: the Last-Ignored record's shape — the three key names (ilap_ignored_count / _history / _last_ignored_name), the 20-entry history cap, and increment/decrement/pushHistory/nextState, plus countState and uncountState: the count-only halves, ±1, for an ignore that must be COUNTED but not SHOWN (a drained curator ignore — no name to display, and a job-sized batch would flush the history) and for a confirmed rollback, which takes its ignore back out of the total and equally leaves the history alone (a rolled-back entry still happened; what is UNDOABLE is ignore-log.js's question, not this one). The decrement is floored at 0: a rollback of a game ignored before install has no increment of its own to take back. ONE definition for the TWO worlds that WRITE it: utils.js StatsManager (content script) and background.js's shims (the SW recording a drained MI job via saveStats, a drained curator one via bumpCount, a drained undo via dropCount). Both worlds run all three writers on ONE serialized chain — they read-modify-write the same counter, so a second chain would lose a step where they overlap. Pure; only the chrome.storage read-modify-write around it stays per-world. popup.html loads it too, for the key names and the SOURCE labels only (it writes nothing). Also TOTAL_KEY (ilap_ignored_total, Steam's own ignore-list size as last read, with the counter as it stood then), totalState (that snapshot's write, on the same per-world chain as the counter writers: recordTotal in each world) and displayTotal (the popup's hover tip on the count: Steam's size plus what the counter moved since the read, null before any read — the counter is never a stand-in for it). Also SOURCE, every Last-Ignored history label (EQ and DQ, which their composition roots pass — the automators themselves save (name, appid) — and Manual Ignore's two), and miSourceLabel, the MI reason → label map both drain hosts use. Also looksAnonymous and contradictsTotal: a userdata read with no ignores, wishlist or library while the snapshot (within 7 days) says the account has ignores counts as no read, in both worlds
-│   ├── steam-net.js             # window.ILAP.SteamNet: the ignore POST's URL, form fields (ignoreFields / unignoreFields, less the sessionid) and result shape (ignoreResult: 429 + Retry-After; ignoreFailed), shared by the two per-world POSTs, and the shared Steam network READS — fetchWithTimeout (the 10 s deadline every Steam fetch goes through; optional per-call override, timer deliberately not cleared so the body read is covered too), fetchIgnoredAppsStrict (dynamicstore userdata → Map appid → ignore reason, null on any failure, opts.onRateLimited hears a 429; USERDATA_LAG_MS, the ~15 s it lags a POST, which the drainer and ignored-total.js both wait out), probeLogin (/account/ redirect check) and probeLoginCached (the same probe behind ONE shared verdict cache — a confirmed session reused 60 s, a confirmed logout 10 s, a FAILED probe never cached, concurrent callers sharing the in-flight request; the two ignore-side gates ask through it, everything that needs a fresh answer keeps calling probeLogin), checkAppUnavailable (the appdetails success:false probe), fetchAppName (the sanitized localized name from appdetails, the last resort of game-name.js), fetchStoreItem (one item from GetItems, the caller paces) and classifyRefusal (the verdict wrapper both drain hosts apply to a refused POST — marks a 400 as a permanent per-appid region lock so the drainer skips it in one attempt instead of burning MAX_FAILS, and, in the SW, before the halt counter sees it). ONE definition for the TWO worlds that talk to Steam: loaded after escape.js in content_scripts and second in the SW's importScripts; popup.html never fetches Steam, so the storage-plumbing duplication rule (store.js) does not apply here. The ignore/unignore POST is NOT here — it stays per-world on purpose (see the file's own header). fetchIgnoredAppsStrict's map has `wishlist` and `owned` (rgWishlist / rgOwnedApps) as Sets, each null when the answer has no such list
-│   ├── ai-disclosure.js         # window.ILAP.AiDisclosure (and module.exports for build-presets.js): word rules over a game's AI disclosure text, translationOnly (every AI use is translation or localization) and liveAI (AI runs while the game is played), tuned precision-first against a hand-labelled sample. The Classic DQ reads a game newer than the built-in lists with them. Also fromPage (the AI Generated Content Disclosure block on a store page, told from the Mature Content one of the same id by Steam's heading in every store language) and counts (whether a game counts as AI under the AI tab's boxes: a listed game by the lists' verdicts, any other by its disclosure and the word rules), shared by the Classic DQ's AiVerdict and the game page's AI note
-│   ├── toast.js                 # window.ILAP.showToast(html, duration): the shared bottom-right push card (.ilap-toast + its own <style>), used by the curator button and Manual Ignore's queue-full warning and one-time menu-at-press hint. EQ/DQ keep their own toasts — those are interactive surfaces, not one-shot cards
-│   ├── utils.js                 # Content-script infrastructure (loaded after escape.js + steam-net.js; re-exports the SteamNet reads as window.ILAP.fetchWithTimeout / .fetchIgnoredAppsStrict / .classifyRefusal / SteamAuth.probeLogin): the cookie session id, the ignore/unignore POST (one local post(fields) for both), readUserdata (the one reader behind fetchIgnoredApps, fetchWishlist and the facade's strict read, with StatsLogic's all-empty check), the lenient fetchIgnoredApps policy wrapper, the DOM login header (SteamAuth: resolveLogin for the UI locks, and hasLiveSession — the ONE ignore-side gate the rate governor and the Manual-Ignore gestures both ask, header trusted only when signed-IN, else the cached probe, tri-state so 'signed out' stays tellable from 'couldn't ask') and StatsManager
-│   ├── creators.js              # window.ILAP.Creators: Steam's creator ignore as this extension knows it. The mirror ilap_creators (pure asMirror/noted/synced/unnamed/effective, serialized read/note, syncFromAccount after a userdata read), the ilap_creator_failed pulse, and the store tab's reads: a creator's name (og:title of /curator/<id>/?l=english), a creator page's clan id (its own IgnoreCurator( call), a game's creators (GetItems include_basic_info). Loaded in content_scripts after gate.js and in popup.html
-│   ├── ignored-total.js         # Keeps ilap_ignored_total fresh while nothing drains (a drain pass records it for free from its own userdata read): on a store page load with the master switch on, when the snapshot and the last attempt (ilap_ignored_total_poll, any tab) are both older than 15 min, claims the attempt, then reads userdata only on a live session (SteamAuth.hasLiveSession) — a signed-out read is an empty list and must never become 0, so an EMPTY read is kept only after a fresh probeLogin (the header can show signed-in on a session that has died since). Within 15 s of the last gate slot (IgnoreGate.lastSlotAt — userdata lags a fresh POST) it reads nothing and claims nothing. Not per account: a switch shows the old number for up to one TTL. Both platforms, after gate.js
-│   ├── game-name.js             # window.ILAP.getGameName (sync) / resolveGameName (async): a game's display name from the DOM around one of its links — five strategies behind NameExtractionStrategyProvider.find (null when all miss), the "AppID <id>" placeholder applied at the facade, and SteamNet.fetchAppName as the async last resort. After utils.js and steam-net.js
-│   ├── sw-handoff.js            # The page's half of the SW drain: caches the cookie sessionid into ilap_sw_sid (the worker cannot read document.cookie) and clears ilap_sw_halt, writing only on change so a same-value write never wakes the worker. Runs on every store page, after utils.js and curator/store.js (whose SW_SID_KEY / SW_HALT_KEY it writes). CHROMIUM ONLY — the Firefox manifest leaves it out on purpose: that platform drains from the content script, so nothing there would read the cached sessionid and nothing would clear it either (the reaper lives in the worker)
-│   ├── master-switch.js         # window.ILAP.MasterSwitch.watch({ onInit, onChange }): the global `ilap_master_enabled` read once, then followed live (absent = ON; the change listener attaches only after the first read lands). For content-script modules that need that key alone — Discovery Queue controller, curator button; EQ, Manual Ignore and the widget read it inside their wider settings snapshots
-│   ├── gate.js                  # window.ILAP.IgnoreGate: aggregate ignore-POST rate governor (reserve() a slot before every ignore across drainer/EQ/DQ; ilap_ignore_gate fixed min-gap; master + dead-session stop, the latter via SteamAuth.hasLiveSession — NOT from the sessionid cookie, which anonymous visitors also have; stopVerdict is asked OUTSIDE the claim chain because it can cost a network round trip, and it reports 'offline' apart from 'no-session' because "could not ask" and "signed out" do not recover alike — only 'disabled' is a state the extension itself owns, which is the one the SW parks its retry alarm on) — closes audit #1/#2. While the user is active on a Steam page (ilap_user_active_at, last 30 s) a background reservation without { gesture: true } waits ACTIVE_GAP (3 s) instead; noteNativeIgnore(status) folds an ignore POST that Steam's own page sent into the same stream (slot moved up to now, a 429 escalates the penalty). quietUntil() says when background work may go again (the penalty's end, the foreground yield), which a drain host asks before opening a pass
-│   ├── steam-activity.js        # The user's own activity on a Steam store page, told to IgnoreGate while the master switch is on (MasterSwitch.watch; off, it writes nothing): page load + trusted pointerdown/keydown outside the extension's own UI → noteUserActivity (throttled, 5 s); a PerformanceObserver on the page's resource timeline sees every ignore POST the PAGE sends (XHR or fetch, with or without the trailing slash, status via responseStatus — no extra permission, isolated world, verified live on Chromium and Firefox) → noteNativeIgnore; skips our own POSTs, which land in that timeline on Firefox, via ILAP.OwnIgnorePosts (utils.js). Content script only
-│   ├── ignore-log.js            # window.ILAP.IgnoreLog: timestamped append log of every EXTENSION ignore {appid,name?,ts,source,curatorId?,undoneAt?} (cap 20000 FIFO; an MI change of reason is not logged — Undo only takes games off the list), chunked across ilap_ignore_log_index + ilap_ignore_log_c<seq> so a drain's append writes one small key; the undo feature's data source (Steam's rgIgnoredApps has no dates). Pure selectors (snapshotLastN/Since, undoableCount, reIgnoredAfter, lastUndoneForCurator) and chunk plans (appendPlan, chunkedPlan) + serialized getLog/append/markUndone, with a lazy migration of the legacy single-array key; self-contained, loaded in content_scripts AND popup.html
-│   ├── undo-service.js          # window.ILAP.UndoService: injectable staging for undo jobs — a STATIC appid snapshot from the log (count or time scope) pushed into the shared curator queue as {type:'undo', curatorId:'undo'} (one at a time, same 3-job cap); the drainer branches on the type to POST remove=1
-│   ├── surface.js               # window.ILAP.Surface: ilap_surface_mode helper (widget|popup mode, Steam-client UA detect, Ctrl+Alt+Shift+I escape-hotkey + per-platform label + shift-click mouse twin) — pure, loaded in content scripts AND popup.html
-│   ├── background.js            # Chromium MV3 service-worker ENTRY (Phase 3; NOT in the --test build, which swaps in the empty background-test.js). Shims window→self, importScripts's escape.js + settings-schema.js + stats.js + steam-net.js + migrate.js + gate.js + ignore-log.js + curator/lease.js + curator/store.js + curator/drainer.js, then hosts a CuratorQueueDrainer that drains the queue with NO Steam tab open — it joins the existing lease/handoff protocol as just another drainer. SW-specific parts: sessionid from the ilap_sw_sid cache (mirrored into memory for the gate's sync read), its own ignore POST (the one Steam call that stays per-world — the reads come from steam-net.js) and its own storage RMW for stats (the record's shape comes from stats.js), a gate wrapper that refuses waits >20 s (the SW would die mid-sleep; a chrome.alarms alarm resumes at the penalty's end instead) and the ilap_sw_halt circuit breaker (2 consecutive failed POSTs — stale sid / missing Steam_Language — halt BEFORE the drainer's MAX_FAILS skip burns an appid; any store-page visit re-arms). One retry alarm ('ilap_sw_drain', ≥60 s) re-armed while drainable work remains, cleared when the queue empties, when the route is halted, or on a master-off stop — the only stop whose cure is a storage write this worker hears. Firefox: NOT used (unverified fetch behavior from an event page) — its background stays migrate.js only, the content-script drainer remains the FF path
-│   ├── migrate.js               # Profile migrations (on Chromium loaded into the SW via background.js importScripts; on Firefox the sole event-page script; NOT in the --test build). One top-level act: where chrome.alarms is ABSENT there is no SW drain, so the worker's sessionid cache is reaped (ilap_sw_sid + ilap_sw_halt) — Firefox, whose pre-1.3.0 builds wrote the pair from every store page and whose reaper lives in the worker it does not have. The rest is event-driven: on chrome.runtime.onInstalled it picks the default ilap_surface_mode — a FRESH install persists 'widget' (+ arms the ilap_intro_glow chevron beacon); an UPDATE from the old popup-only build (key absent) is kept on 'popup' (+ arms the one-shot ilap_update_glow popup highlight). onStartup re-asserts 'widget' when the key is absent (a LOST onInstalled write would otherwise get mis-migrated to 'popup' by a later update) — delayed + yielding to a same-lifetime install/update event so it can't outrace the legacy popup migration
-│   ├── queue-common/            # What only the two queue helpers (Discovery Queue + Classic Discovery Queue) share
-│   │   ├── steam-palette.js     # window.ILAP.SteamPalette: Steam's review-score palette, the ONE table both classifiers read (Classic Discovery Queue rows on the app page, Discovery Queue cards in the modal). Each band is a SET of shades, current first, the ones Steam painted before behind it — classification fails safe, so an older entry can only restore recognition after a rollback or a partial rollout, never invent one. It was two private copies until one drifted: Steam repainted Mixed in the modal, DQ kept comparing to the old shade, and Keep High Score silently ignored nothing for a whole release. isBad(colour) is what both classifiers call; current(band) is what the live guards assert against (the canary deliberately accepts ONLY current)
-│   │   ├── sale-reward.js       # window.ILAP.SaleReward.check() → 'allowed' | 'pending' | 'unknown': the sale's Discovery Queue reward (stickers), read like Steam's own end-of-queue card — GetCurrentDefinition (no token) for the window, GetClaimedSaleRewards (the page's webapi token, sent to api.steampowered.com only) for the account's progress. SSA 4.C rules out earning rewards without genuine user input, so DQ Start, every advance of the DQ loop and EQ auto-advance refuse on anything but 'allowed' (a gold outline + hover/focus tip on the DQ Start / Steam's Next). 'done' (that account only, SteamID from the token's JWT) and 'none' (a minute) are cached for all tabs in ilap_sale_reward; 'pending'/'unknown' are never reused; checks in flight in one tab share one request; a DQ Start asks fresh over a cached 'none'
-│   │   └── automation-notice.js # window.ILAP.AutomationNotice.confirmOnce(): the one-time SSA 4.C notice before the first DQ Start / EQ Run (real-input buttons, Cancel = no run); accepted once → ilap_automation_ack
-│   ├── manual-ignore/
-│   │   ├── config.js            # ConfigService: the MI settings read through the schema, re-read on a change of one of its keys
-│   │   ├── containers.js        # BADGE_CLASSES, CONTAINER_STRATEGIES + ContainerStrategyProvider (where a badge goes, first match wins, a new surface is a new entry), ContextScanner (one badge per game)
-│   │   ├── gestures.js          # SwipeGestureDetector + ZigzagTracker (the solo un-ignore gesture), EventParser (modifier-clicks → intent; a /bundle/ or /sub/ link → a bundle intent)
-│   │   ├── creators-ui.js       # CreatorControl: the grey (data-ilap-creator) on links of ignored creators, the pill after a game page's creator links (Ignore creator / Un-ignore creator, hover or focus; locked with a padlock where Steam refuses the ignore, a followed creator or one whose link is a store search with no clan id in the game's GetItems, its reason in one tooltip on the root; the pill itself is fixed and placed by the script since Steam's rows clip, one out at a time, the extension's logo first), and request() for a pill click or a gesture on a creator page link (clan id by the game's GetItems names or the creator page, then Store.enqueueCreator). Wired by main.js
-│   │   ├── bundle.js            # BundleRequests (a bundle capsule: the first ignore gesture asks for a second within BUNDLE_CONFIRM_MS, the second reads the apps and calls Store.stageBundle) + fetchBundle (anonymous IStoreBrowseService/GetItems, paced by IgnoreGate.paceRead)
-│   │   ├── marks.js             # The tab's three mark models, each handed to IgnoreManager by App: BadgeMarks (the games this tab badged with reason, queue time and the browsing switch's AI flag, persisted as ilap_session_map_v2 in the page's sessionStorage, read back as untrusted input: digit appids only, no time from the future), TintMarks (greyed capsules whose mark is Steam's own flag tinted, and the games un-ignored on this page, whose grey is stale), BundleMarks (finished bundles badged under their key, art links only)
-│   │   ├── shot.js              # ShotCounter (the games shot, across pages and tabs, every 67th is the 67) + ShotAnimator: the shot a game queued by the browsing switch gets before its badge, on a layer inside the capsule that clips to it and moves with the page. A tomato that flies in like a stamp, tumbling, and splats (juice spikes, drops, pulp, seeds and the green top, drawn at random), its juice running down in a few drips for about a second before the badge, a rank stamp (the picked emoji, the crossed-out AI mark, or the 67 on every 67th game shot, counted through `deps.countShot`) that flies in as tall as the window on a fixed layer `.ilap-shot-sky` (all but unseen, 75 % seen at the capsule's height, whole as it lands; a wrapper follows the capsule on a scroll) and lands in the middle of the capsule with a ring, or the site's red swipe sized to the capsule. A splat or a stamp landing shakes the capsule a little (`translate`, 280 ms). Each mark stays 1.2 s after it lands, then fades. 'random' deals the four styles and, for the emoji, the whole grid from shuffled bags (none twice in a row), one plan per capsule (WeakMap). `need`/`shotRegion` give the part of the capsule the shot draws on, and the 67's, which AiViewport waits for. None under reduced motion or with the AI tab's animation toggle off
-│   │   ├── ai-browse.js         # AiBrowse: the AI tab's level (ilap_ai_level). Each scan (boot, every mutation batch, a capsule coming into view, a change of its options) marks every AI game's capsule through AiMarks.tag (Low: a flag in Steam's own capsule-flag geometry naming the AI use the lists know, Medium and High: and its cover blurred, High: the flag only on a game in `ilap_ai_spared`), and a new level or box takes the marks off first (AiMarks.untag). At High it also queues the AI games whose capsules are ready (AiViewport, an IntersectionObserver over the capsules met that waits until the part the capsule's shot draws on is all in view, clipped by a carousel frame too, and until every image the capsule shows has decoded) into the MI job as `auto` entries in one batch (Store.enqueueMiMany), store game links only (no news, community or "more like" links), only the strip under the game on a Classic Discovery Queue page and nothing on /explore/ (aiLinkScope), less the open game page's own game, games in a <dialog>, games the tab already marked, games ignored, owned or wishlisted (one paced userdata read per page) and games the user un-ignored by hand (`ilap_ai_spared`, read on every scan with a candidate; an Undo rollback is no such word). wireAiBrowsing builds the switch for a store page (the capsule a link stands for, ShotAnimator, AiViewport, AiBrowse) from what App hands it. AiSpared: ilap_ai_spared, read and added to on a serial chain
-│   │   ├── ai-page.js           # AiPageNote: the AI note on an AI game's own page (LOW and up), among the facts at the top of the right column: the flag, the developers' disclosure words and a button down to Steam's block, which Steam keeps under "About this game". Comes and goes with its height. Quotes fewer lines where Steam's column would lose the air under the description (aiNoteFit). Its flag has a tooltip, and a button after it folds the note to the flag on the header image for every game page (ilap_ai_note_collapsed)
-│   │   ├── mark-dom.js          # MarkDom: what the marks on a capsule share: fadeOut, sharpen, sizeToCapsule, ensurePositioning, applyBlur (which cover a blur lands on, or a veil under the badge)
-│   │   ├── ai-marks.js          # AiMarks: the AI tab's marks. tag puts the flag on a layer of its own in the element Steam flags IN LIBRARY on, so Steam's rules place, fold and hide it as they do theirs and its jQuery re-flagging leaves it, and blurs the cover. untag takes them off after a sweep delay, cross and uncross are the crossed mark of a game High ignored, relabel follows the language. Also aiFlagWords
-│   │   ├── ui.js                # BadgeFactory, BadgeRenderer (the IGNORED badge: render, unrender, syncPending, syncMasks), SteamFlagTint (Steam's own marks: steamGreyed finds a `ds_ignored` capsule, tint/untintSteamFlag colour its IGNORED flag), FloatTip (explains the tinted flag and the crossed AI mark on hover from one element on <body>, listening from its first watch()), DuplicateDetector
-│   │   ├── ignore-manager.js    # IgnoreManager: what a gesture does on a store page (both gestures are login-gated via SteamAuth.hasLiveSession, the same call the rate gate makes — a signed-in store header, else the cached live /account/ probe; NOT the sessionid cookie, which anonymous visitors also get. A gesture on a capsule Steam greys out queues like any other but paints no badge: it tints Steam's own IGNORED flag in the gesture's colour, kept in the in-memory `tinted` map — out of the session map, so no badge click or solo un-ignore there. It badges a shot game through markAuto once the shot lands, with the "AI" mark kept in `autoMarked` and the session map's 4th column. A hand un-ignore (badge click or solo gesture) that was taken calls the `spare` hook, which adds the game to `ilap_ai_spared`)
-│   │   └── main.js              # App, the composition root of a store page: builds IgnoreManager, the marks, the browsing switch, the AI note, BundleRequests and CreatorControl over the same adapters. _onStorage says which storage key goes to whom, _dispatch where a gesture goes. The badge-click un-ignore binding is a delegated listener here and checks the master toggle itself, like the gesture detector does for the other two
-│   ├── discovery-queue/
-│   │   ├── logic.js             # SlideScanner, DiscoveryQueueAutomator (reserves an IgnoreGate slot before each ignore click; asks the sale reward before every Next/Continue and stops on a refusal, kept in `refusal` for the panel)
-│   │   ├── ui.js                # Queue UI controls (+ showRefused: transient "cap reached" button message)
-│   │   ├── registry.js          # window.ILAP.Discovery.Registry: cross-tab cap (2) on concurrent DQ automators (ilap_dq_active, heartbeated + TTL-reclaimed lease, like the curator lock)
-│   │   └── main.js              # DiscoveryQueueController + boot(), its composition root: automator, UI, registry, InsertionStrategy and MasterSwitch are all built there and injected (owns the registry gate: acquire on Start, heartbeat, release on stop)
-│   ├── explore-queue/
-│   │   ├── utils.js             # QueueContext (+ getAiDisclosure: the page's AI disclosure, heading matched in every Steam language), ReviewAnalyzer, DecisionEngine, AiVerdict (the AI tab's High in a run), NavigationGuard, QueueSettings, RunLedger
-│   │   ├── ui.js                # ActionUI (toast, visuals, badges)
+│   ├── escape.js                # ILAP.Sanitizer, newOwnerId (lease owner id), serialChain (write-chain factory), realInput (real-input guard). Pure, loaded first in all three worlds
+│   ├── presets.js               # ILAP.loadPresets (data/presets.json, once per context), aiGames, aiKinds, aiDemos, aiRev / aiDoneRevs. Content script, popup, SW
+│   ├── dlc.js                   # ILAP.Dlc: a game's DLCs follow its ignore and rollback (ilap_dlc_follow), from data/dlc.json. Never rejects
+│   ├── preset-run.js            # ILAP.PresetRun: plan/stage a built-in list run (+, ⟳, MAX, auto-update), removals of games a list dropped, feedAuto
+│   ├── ai-max.js                # ILAP.AiMax: the AI tab's MAX level feeds the built-in AI lists into the queue one at a time
+│   ├── settings-schema.js       # ILAP.Settings: every settings key, default and normalizer, the AI and tag levels
+│   ├── tag-catalog.js           # ILAP.TagCatalog: Steam tags for the Tags tab from data/steam-tags.json, name/search/remember
+│   ├── page-tags.js             # ILAP.PageTags: a game page's tags in vote order from the inline InitAppTagModal call. Pure
+│   ├── stats.js                 # ILAP.StatsLogic: the Last-Ignored record (count, 20-entry history, last name), the ignored-total snapshot, SOURCE labels
+│   ├── steam-net.js             # ILAP.SteamNet: ignore POST fields and result shape, fetchWithTimeout (10 s), userdata read, login probes, appdetails/GetItems reads, classifyRefusal
+│   ├── ai-disclosure.js         # ILAP.AiDisclosure: word rules over a game's AI disclosure (translationOnly, liveAI), fromPage, counts. Also module.exports for build-presets.js
+│   ├── toast.js                 # ILAP.showToast: the shared bottom-right push card (curator button, Manual Ignore). EQ/DQ keep their own interactive toasts
+│   ├── utils.js                 # Content-script infrastructure: cookie sessionid, the tab's ignore/unignore POST, userdata readers, SteamAuth (login gate), StatsManager
+│   ├── creators.js              # ILAP.Creators: creator (developer/publisher) ignore mirror ilap_creators and the store-tab reads behind it
+│   ├── ignored-total.js         # Re-reads Steam's ignore-list size into ilap_ignored_total when stale (15 min) while nothing drains
+│   ├── game-name.js             # ILAP.getGameName / resolveGameName: a game's name from the DOM, appdetails as the async last resort
+│   ├── sw-handoff.js            # Caches the cookie sessionid into ilap_sw_sid and clears ilap_sw_halt for the SW drain. Chromium only
+│   ├── master-switch.js         # ILAP.MasterSwitch.watch: ilap_master_enabled read once, then followed live
+│   ├── gate.js                  # ILAP.IgnoreGate: the shared ignore-POST rate governor (slots, 429 penalty, stop verdicts, foreground yield, paceRead)
+│   ├── steam-activity.js        # Tells IgnoreGate about the user's activity and Steam's own ignore POSTs on a store page. Content script only
+│   ├── ignore-log.js            # ILAP.IgnoreLog: chunked, timestamped log of every extension ignore (cap 20000), the undo data source
+│   ├── undo-service.js          # ILAP.UndoService: stages an undo job from a log snapshot (count or time scope)
+│   ├── undo-page.js             # The popup's ⟲ button and droplist (Games only) on /account/notinterested/. Boots itself
+│   ├── surface.js               # ILAP.Surface: ilap_surface_mode (widget|popup), Steam-client UA detect, Ctrl+Alt+Shift+I escape hotkey
+│   ├── i18n.js                  # ILAP.t / ILAP.i18n: every UI string (DICT per language) and the language picker's list
+│   ├── news.js                  # ILAP.News: the news dots' table (bumped by hand at a release) and ilap_news_seen helpers
+│   ├── news-badge.js            # Background only: the blue dot on the toolbar icon while a menu has news in popup surface mode
+│   ├── background.js            # Chromium MV3 service worker: hosts a CuratorQueueDrainer that drains with no Steam tab open. Replaced by an empty background-test.js in --test builds
+│   ├── migrate.js               # Profile migrations (onInstalled/onStartup surface default, news seen marks, reap of the sessionid cache where there is no SW drain)
+│   ├── queue-common/            # Shared by the two queue helpers (Discovery Queue, Classic Discovery Queue)
+│   │   ├── steam-palette.js     # ILAP.SteamPalette: Steam's review-score shades, the one table both classifiers read
+│   │   ├── sale-reward.js       # ILAP.SaleReward.check(): is the sale's Discovery Queue reward earned ('allowed' | 'pending' | 'unknown')
+│   │   └── automation-notice.js # ILAP.AutomationNotice.confirmOnce(): the one-time SSA 4.C notice before the first DQ Start / EQ Run
+│   ├── manual-ignore/           # Store-page gestures, badges and the AI / Tags browsing levels
+│   │   ├── config.js            # ConfigService: the MI settings, re-read on change
+│   │   ├── containers.js        # Where a badge goes (ContainerStrategyProvider, first match wins), ContextScanner
+│   │   ├── gestures.js          # SwipeGestureDetector, ZigzagTracker (solo un-ignore), EventParser (click/link → intent)
+│   │   ├── creators-ui.js       # CreatorControl: the Ignore creator pill on a game page and the grey on ignored creators' links
+│   │   ├── bundle.js            # BundleRequests (confirm by a second gesture) and fetchBundle (anonymous GetItems)
+│   │   ├── pack-button.js       # The "Add to ignore queue" button on DLC and bundle store pages
+│   │   ├── marks.js             # BadgeMarks (ilap_session_map_v2 in sessionStorage, read as untrusted), TintMarks, BundleMarks
+│   │   ├── tag-games.js         # TagLookup: which games on a page have a picked tag among their top tags
+│   │   ├── shot.js              # ShotCounter, ShotAnimator (the shot before a browsing badge), GestureTrail
+│   │   ├── ai-browse.js         # AiBrowse: flags, blurs and (High) queues AI games on a store page. wireAiBrowsing, AiSpared
+│   │   ├── ai-page.js           # AiPageNote: the AI note on an AI game's own page
+│   │   ├── mark-dom.js          # MarkDom: helpers the capsule marks share (fade, sizing, blur)
+│   │   ├── ai-marks.js          # AiMarks: the AI flag inside Steam's own capsule-flag element, the cover blur
+│   │   ├── ui.js                # BadgeRenderer (the IGNORED badge), SteamFlagTint, FloatTip, DuplicateDetector
+│   │   ├── ignore-manager.js    # IgnoreManager: what a gesture does on a store page (login-gated, tints Steam-greyed capsules)
+│   │   ├── list-frame.js        # ListFrame: the red IGNORED frame on the page of a game a list ignored. Boots itself
+│   │   └── main.js              # App: the store page's composition root
+│   ├── discovery-queue/         # The Discovery Queue modal helper
+│   │   ├── logic.js             # SlideScanner, DiscoveryQueueAutomator (gate slot per ignore, sale-reward check per advance)
+│   │   ├── ui.js                # The panel inside Steam's modal (styles itself)
+│   │   ├── registry.js          # ILAP.Discovery.Registry: cross-tab cap of 2 running automators (ilap_dq_active lease)
+│   │   └── main.js              # DiscoveryQueueController + boot (composition root)
+│   ├── explore-queue/           # The Classic Discovery Queue helper (/app/ pages reached through /explore/)
+│   │   ├── utils.js             # QueueContext, ReviewAnalyzer, DecisionEngine, AiVerdict, TagVerdict, NavigationGuard, QueueSettings, RunLedger
+│   │   ├── ui.js                # ActionUI (toast, badges)
 │   │   ├── automator.js         # ExploreAutomator (state machine)
 │   │   └── main.js              # DI wiring + MutationObserver bootstrap
-│   ├── curator/
-│   │   ├── filters.js           # window.ILAP_Filters: shared curator-page helpers (ignore-filter vocabulary + colours + curatorIdFromPath); self-contained, loaded in content_scripts AND popup.html
-│   │   ├── enumerate.js         # Phase 2: results_html parser + paged ajax enumerator (pure + fetch)
-│   │   ├── lease.js             # window.ILAP.Curator.Lease: the per-job lease lock (ilap_curator_lock_<curatorId>) — lockFree (pure), acquireLock (write, then confirm after a random settle: no CAS), renewLock, holdsLock, releaseLock, freedByOther (a change that took another owner's lease, the one lease change that wakes a host), LOCK_PREFIX, LEASE_MS. A live lease is also the applet's "running" signal. Loaded before store.js in content_scripts, popup.html and the SW
-│   │   ├── cache.js             # window.ILAP.Curator.Cache: what a curator's pages gave (ilap_curator_cache, TTL 7 d, LRU 10): isFresh, evictCache, get, put. Content scripts only, handed to EnqueueService by curator/main.js
-│   │   ├── store.js             # Phase 2: queue CRUD through the serialized mutateQueue, the job-type vocabulary (JOB_TYPE, jobType, jobTraits), the two gesture jobs (MI + solo un-ignore), bundle jobs (stageBundle, with the overflow into the MI job through enqueueMiMany), built-in list jobs (stagePreset), the job lists kept under their own key (getList, listLength), per-job cursor/skip keys, the cross-tab pulses, the SW drain's two key names (SW_SID_KEY, SW_HALT_KEY — written by sw-handoff.js and background.js, read by the popup). Loaded before manual-ignore/, which builds its adapters over it at boot. Per-job progress keys: cursor, skipped, wishlisted, owned (setOwned writes the library count only when it changes)
-│   │   ├── done-marks.js        # window.ILAP.Curator.DoneMarks: what a finished job leaves behind. markPresetDone writes ilap_preset_done_<key> for a finished list, unmarkPresets clears it on a rollback of any of its games, presetMarks tells the lists menu in one read which lists are queued or done at the shipped rev (blocked) and which were run at an older rev and not dismissed (updated, the blue dot; markPresetSeen writes ilap_preset_seen_<key> on a dismissal); markBundleDone/unmarkBundlesWith keep ilap_ignored_bundles for the IGNORED badge on finished bundles. The drainer gets it as deps.marks
-│   │   ├── enqueue-service.js   # Phase 2: window.ILAP.Curator.EnqueueService — injectable stage()/resolve() headless orchestration (store, cache, enumerator + filters injected; Node-unit-tested). adoptOrphans() resolves a job a closed tab left enumerating, called from every store page's boot. A curator has one job per review type or one of both; a pick adds what the queue lacks (ILAP_Filters.filterToAdd); removeQueued() is the droplist's cross
-│   │   ├── button-style.js      # window.ILAP.Curator.ButtonStyle: the stylesheet of the curator button and its menu, on the page with the button and off with it
-│   │   ├── menu.js              # window.ILAP.Curator.createButtonMenu({ t, esc, filters }): the filter menu, rowsHtml (what the rows say from the queue's state), build, the button's one width (fitWidth), place, and wire (mouse and keyboard; a pick and a cross go to the caller's onPick and onRemove)
-│   │   ├── main.js              # Phase 2: curator-page "Add to ignore queue" button (thin UI/wiring layer over EnqueueService, button-style.js and menu.js); once a job is staged the button shows a square in the queued filter's colour (gradient for both types, with the applet's tip) and the droplist marks queued filters with an "In queue" pill and a cross that removes the job, and locks the covered ones (open menu re-renders on every queue change, so windows can't diverge); the button follows its label and the menu may be wider; Pause lives in the queue applet; login-gated (no button when logged out). NOT surface-gated: since the SW drain the queue is stageable/manageable from either surface, so the old popup-mode lock (greyed button + escape-hotkey tooltip) is removed
-│   │   ├── drainer.js           # Phase 2/3: CuratorQueueDrainer — the ignore drainer class, hosted in every store tab (drainer-host.js) AND in the Chromium SW (src/background.js, DI'd with SW deps). Every dependency is required and checked at construction (store, lease, api, gate incl. stopped and quietUntil, fetchUserdata, probeLogin, ownerId, log hooks, and the `stats` port: save / saveHistory / bumpCount / dropCount / recordTotal). A per-type policy table (satisfied / staleRead / onDeduped / superseded / landedReason / post / onLanded / droppedLogEntry / onDropped / onFinished / cancellable / accountSkip / readsUserdata / needsRead / freshCursor / needsApi / reconcile) has what the seven job types do differently (a built-in list is a curator job plus onFinished, which marks the list done) — the pass's userdata is a Map appid → reason, so an MI swipe dedupes only on its own reason and otherwise CHANGES the reason (shown via saveHistory, neither counted nor logged), a curator job dedupes on any reason, and both rollbacks (UNDO_POLICY: the droplist undo and the solo un-ignore) take the game off the list; _drainJob runs the shared loop, _send one POST under its own lease timer, _openRead makes the pass's first read (a long automated pass reads again every REREAD_MS, keeping the last good read when that fails), the entry is taken again from the fresh record after the gate's wait, _reconcile re-queues a last intent that moved during the POST, _skipReason decides an entry that needs no POST (cancelled, dedupe — inverted for undo, with the USERDATA_LAG_MS guard; for an ignore, not trusted for a game whose log undoneAt is within USERDATA_LAG_MS of the pass's read — or re-ignored after the rollback was asked) and _handleResult what a POST result means (a VERDICT: landed / dropped / retry / stop, the dead-session park and MAX_FAILS). The host wires what wakes a pass: drainer-host.js's storage listener (queue, master, a lease another owner freed) calls kick(), background.js has its own listener. A pass opens once gate.quietUntil() has passed, a kick before that arms a rekick for then, and a failed read holds the next pass back by RETRY_TICK_MS (_notBefore). An automated job (curator, list, bundle, a bundle's app in the MI job) skips a wishlisted or owned game with no POST, and a read without either list stops the pass; _countOwned writes each curator/list/bundle job's library count once per pass from that pass's read
-│   │   └── drainer-host.js      # The drainer as a store tab hosts it: its collaborators and the storage listener that wakes it (window.ILAP.Curator.drainer). The service worker builds its own in src/background.js
+│   ├── curator/                 # The ignore queue: staging, storage and the drainer
+│   │   ├── filters.js           # ILAP_Filters: curator filter vocabulary, colours, curatorIdFromPath
+│   │   ├── enumerate.js         # Curator results_html parser + paged ajax enumerator
+│   │   ├── lease.js             # ILAP.Curator.Lease: per-job lease lock (ilap_curator_lock_<id>), also the "running" signal
+│   │   ├── cache.js             # ILAP.Curator.Cache: enumerated curator pages (ilap_curator_cache, TTL 7 d, LRU 10)
+│   │   ├── store.js             # ILAP.Curator.Store: queue CRUD through mutateQueue, job types, gesture/bundle/list staging, per-job keys, pulses
+│   │   ├── picks.js             # ILAP.Curator.Picks: the page buttons' rows and a picked job's name
+│   │   ├── done-marks.js        # ILAP.Curator.DoneMarks: finished lists and bundles, the lists' blue "updated" dot and seen marks
+│   │   ├── enqueue-service.js   # ILAP.Curator.EnqueueService: headless stage/resolve, adoptOrphans
+│   │   ├── button-style.js      # ILAP.Curator.ButtonStyle: the curator button's stylesheet
+│   │   ├── menu.js              # ILAP.Curator.createButtonMenu: the button's filter menu
+│   │   ├── main.js              # The curator-page "Add to ignore queue" button (login-gated)
+│   │   ├── drainer.js           # CuratorQueueDrainer: drains every job type, hosted by each store tab and by the SW
+│   │   └── drainer-host.js      # The tab's drainer (ILAP.Curator.drainer) and the storage listener that wakes it
 │   └── widget/
-│       └── main.js              # On-page shadow-DOM widget host (popup surface); login-gated launcher; collapses to a chevron tab (default) with a shared 60 s idle auto-stash; hover-revealed pin badge disables the auto-stash (goes inert while the extension is master-disabled); parks to a ghost-chevron beacon in popup surface mode (Ctrl+Alt+Shift+I unparks)
+│       └── main.js              # On-page shadow-DOM widget host: launcher, chevron collapse, pin, ghost-chevron park in popup mode
 ├── ui/
-│   ├── popup.html
-│   ├── icons.js                 # window.ILAP_Icons: SVG glyphs drawn by more than one UI file — the queue job actions (pause/play/trash: curator droplist + queue applet), the swipe/circle glyphs (swoosh, ring: settings selects + hint row) and the built-in lists glyph (PRESETS: the queue bar icon, the empty queue hint, the front of a list job's strip). The gear and the task-stack glyphs of the two bar titles live in popup_markup.js, their one user. Content scripts before src/curator/main.js, popup.html before the popup_* files
-│   ├── popup_markup.js          # Shared popup body markup (window.ILAP_PopupMarkup)
-│   ├── popup_history.js         # Recent history (window.ILAP_History): the box with the newest entry and the list under it, each entry's source glyph and label (a finished job's kind in grey), and the store page a trusted click or Enter opens, built from numeric ids only
-│   ├── popup_main.js            # The panel's composition root: the queue, lists and undo panels take store, lease, filters, settings, marks and log through their opts, each only the members it names (pick). Stats display; bootstrapPopupWindow routes the popup window on ilap_surface_mode (popup mode → full UI; widget mode → signpost stub with an aggregate queue done/total progress line + the ilap_sw_halt hint — the one surface that reports progress with no Steam tab open). Storage is read by name, never with get(null) (the ignore log and curator cache are most of storage): uiKeys() (every Settings key, the surface key, the three stats keys) plus the queue snapshot. Its onChanged handler has three paths: a settings/surface/history key re-renders everything; a queue, drain-progress or total key re-renders the queue applet and repaints the total by value; a log key re-renders the undo applet (throttled). A key none of them names — the gate stamps, the widget's own state, the MI pulses — renders nothing
-│   ├── popup_settings.js        # Settings UI (the settings tab's pane), the language droplist at its foot included (a two-column menu that opens upward over the panel). Exports window.ILAP.PopupSelect (the styled droplist) for the undo menu's creators
-│   ├── popup_tabs.js            # The tab line (window.ILAP_Tabs): queue, AI and settings tabs over one panel that drops down under it, one tab open or none (ilap_popup_tab). Open, close and switch animate the panel's height with Web Animations (Firefox too), a switch fades the old pane out first; the panel clips while it moves. resize(fn) is the same motion around any change of a pane's content (the queue's strips). Also exports slideDrawer (the two drawers' slide) and fold(el, show), a line folding in or out with its height, margins and opacity (the Undo message and tab line, the toolbar stub's progress line). Arrow keys move along the tablist; every button of the line has its own 0.4 s tooltip, its name in the panel's language
-│   ├── popup_presets.js         # Built-in ignore lists (window.ILAP_Presets): the lists button in the tab line's left corner opens them. In the toolbar popup they drop down under the tab line. In the widget they are a window framed all round that unrolls from its lower right corner, its right edge on the panel's left one and its foot on the tab line, never higher than the panel's top; rows taller than that take its foot down under the line, as far as the viewport's bottom margin, and scroll inside only past that; its height stays put while a tab opens under the line (_place). AI-generated content on top, one row whose year comes from a droplist (upcoming years soonest first, then To be announced, then released years newest first, then the older years together), then Denuvo DRM, kernel-level anti-cheat, In-App Purchases and Every VR game whole. A row shows its game count and a + that queues the list as a job of its own, or "In queue" / "✓ Ignored" (ilap_preset_done_<key> at the shipped rev) in its place; an added row flies into the queue tab's count. Reads data/presets.json on first open (ILAP.loadPresets); dead while the extension is off. An AI list's count and job leave out the games the AI tab's stored boxes keep (ILAP.aiGames, setKey), its job's rev is tagged with the ticked boxes, and it counts as done while its tags are a subset of today's. The Kernel access row (key anticheat) has a tip over its name (preset_anticheat_tip), tied to its + by aria-describedby. A list run at an older version than the shipped one has a blue dot right after its name (_dot, also on its year in the AI year list): a button named by its tip (preset_updated_tip, shown over the row or under it on the top rows), a tab stop before the +. A click on it, or on its row anywhere but the + and the year, dismisses it (ilap_preset_seen_<key>), and it shrinks and fades away (_foldDot); the + takes it away with the queued state. A redraw keeps the keyboard focus on the same row's button
-│   ├── popup_ai.js              # The AI tab's pane (window.ILAP_AiTab): the level slider on five ticks (Off, Low, Medium, High, Max) with one hint per level in one grid cell, a round apply button that stores a moved level with the boxes it sets (Settings.AI_LEVEL_KEEP), a moved level dropped unapplied when the tab or the widget panel shuts (dropDraft), Max as a message with no apply button, HIGH's shot thumbnails dimmed at other levels, and two boxes (ilap_ai_keep_translation, ilap_ai_keep_ingame) that keep aikeep's games out of the AI lists. The stored boxes go to the lists drawer (onKeep → ILAP_Presets.setKeep)
-│   ├── popup_queue_rows.js      # window.ILAP_QueueRows: what a job says in the queue, from its record and a storage snapshot, no DOM: strip (the markup, one jobViews row per job type), statusOf (running from the live lease), doneOf, skippedOf
-│   ├── popup_queue.js           # Ignore queue (window.ILAP_Queue), opened from the header icon as a small window of slim strips that unrolls over the panel in the toolbar popup and out of the panel's left side in the widget, over the lists' window; any button of the tab line shuts it, and in the widget a click off the panel too (shutNow); the count in a square on the icon, an empty queue shows 0 and a hint (curator page or the lists button); strips coming and going move the panel through TabBar.resize; one single-line strip per job, so the open queue with three jobs fits the 600px toolbar window: the lists glyph in front of a list job, a square in the filter's colour in the same slot for a curator job (the filter named on hover), the name cut to a column as wide as "AI games <year>" in the current language (--qname-w, measured on a canvas; the whole name over it on hover, same type), a mini progress bar that stretches left over the name on hover (grey pending, green running, yellow paused), the percent or a gesture job's remaining count, ⚠N region skips with their own tip, pause and remove on every job, running or paused, which asks first (✓ in place of Pause removes, ✕ in place of Remove keeps the job). While a job runs a barber pole runs round the icon; the count's square traces the queue's progress on its outline (--ring), lime while a job runs. Undo jobs get a localized name, list jobs "AI games 2025" / "Upcoming AI games" / "Denuvo"; shows the queue_sw_halt hint row while the SW route is halted (ilap_sw_halt). The ⚠'s tip has a line per kind of skip (region-locked, wishlisted, owned), and a pending job's clock tip has the same lines under the wait
-│   ├── popup_undo.js            # Undo applet (window.ILAP_Undo): the ⟲ button left of the Last-Ignored chip + its droplist — a −[ ]+ stepper (click to step, hold to auto-repeat with a growing step) around a digits-only count input clamped to the undoable total, which doubles as the field's pale hint (double-click the empty field to take all of it), and a time row (X hours/days); stages via UndoService from either surface (the popup-mode lock died with the empty-queue invariant)
-│   └── popup.css                # Popup styles (shadow widget + popup window)
-├── styles/styles.css
-├── _locales/<lang>/messages.json # extName (Firefox, max 50) + extNameChrome (Chromium, max 75) + extDescription only, for the manifests' __MSG_…__ (store listings pick the per-language name and summary from here). The UI's own strings live in src/i18n.js, not here
-├── data/presets.json            # Built-in ignore lists, generated by scripts/build-presets.js: ai { upcoming, <year>: [appid] }, aikeep { translation, ingame: [appid] } (AI games the AI tab can keep out), aimanual [appid] (AI games marked by hand, their page note says so), airemoved [appid] (AI games whose developer removed the disclosure: they stay in the lists, the flag's tooltip on their page says so), denuvo / anticheat / iap / vr / bad / lesser / eula / eularetro [appid], rev { <key>: hash }. web_accessible on store pages (the widget reads it)
-├── scripts/build-presets.js     # results.jsonl (the store-page scan) → data/presets.json: AI disclosure by release year, Denuvo DRM by DRM notice (a notice naming only Denuvo Anti-Cheat left out), kernel-level anti-cheat by its notice (Denuvo's included), In-App Purchases and VR Only by Steam category, an order-independent rev per list. The last row per appid wins (the scan re-reads pages). --verdicts: reviewed answers override the rules while the text keeps its hash. --manual: AI games picked by hand that the scan does not flag go in the AI list of their release date and in aimanual. --list <key>=<file> (repeatable): a list kept by reviewers, the games whose last verdict is in and whose page is ok (bad, eula, eularetro, and anticheat on top of the scan's). bad keeps the games with 200+ reviews (not negative, not a simulator) or a `known: true` verdict, the rest go to lesser (Lesser-known bad games)
-├── build.js                     # Per-platform dist + store zips; PLATFORM_EXCLUDES keeps a platform's package free of scripts its own manifest cannot load (the MV3 worker and its sessionid hand-off are Chromium-only)
-└── tests/
+│   ├── popup.html               # The toolbar popup page
+│   ├── popup.css                # Popup and widget styles
+│   ├── icons.js                 # ILAP_Icons: SVG glyphs used by more than one UI file
+│   ├── popup_markup.js          # ILAP_PopupMarkup: the shared panel body markup
+│   ├── icon-spin.js             # ILAP_IconSpin: turns the app icon (header, launcher, stub) while the ignore queue has work
+│   ├── snow.js                  # ILAP_Snow: the snowflake button after the title, snow on the panel background, html[data-ilap-snow] for the swipe heads
+│   ├── popup_main.js            # ILAP_Popup.init: the panel's composition root, stats, storage routing, popup-window surface routing
+│   ├── popup_settings.js        # ILAP_Settings: the settings screen and language grid. Also ILAP.PopupSelect (styled droplist)
+│   ├── popup_tabs.js            # ILAP_Tabs: the tab line, its drop-down panel, the settings screen slide, resize/fold motion helpers
+│   ├── popup_news.js            # ILAP_News: paints the news dots, marks a menu seen
+│   ├── popup_presets.js         # ILAP_Presets: the built-in lists drawer (folders, counts, +, ⟳, blue dots)
+│   ├── popup_ai.js              # ILAP_AiTab: the AI tab (level slider, keep boxes, MAX switch)
+│   ├── popup_tags.js            # ILAP_TagsTab: the Tags tab (level, tag search, chips)
+│   ├── popup_queue_rows.js      # ILAP_QueueRows: what a job's strip says, no DOM
+│   ├── popup_queue.js           # ILAP_Queue: the ignore queue window
+│   ├── popup_undo.js            # ILAP_Undo: the ⟲ button and its droplist
+│   └── popup_history.js         # ILAP_History: the Recent history box and list
+├── styles/styles.css            # Manual Ignore page marks only (the IGNORED badge and its tooltip)
+├── _locales/<lang>/messages.json # extName (Firefox, max 50), extNameChrome (Chromium, max 75), extDescription for the manifests. UI strings live in src/i18n.js
+├── assets/                      # icons/ (manifest icons, icon-spin.webp turn strip), badges/ (store badges for README), demo GIFs for README
+├── data/
+│   ├── presets.json             # Built-in lists, generated by scripts/build-presets.js. web_accessible on store pages
+│   ├── dlc.json                 # { <game>: [dlc appid] }, generated by scripts/build-presets.js. web_accessible
+│   └── steam-tags.json          # Steam tag ids and names per panel language, generated by scripts/build-steam-tags.js. web_accessible
+├── scripts/
+│   ├── build-presets.js         # results.jsonl (store-page scan) + --verdicts + --list → data/presets.json and data/dlc.json
+│   └── build-steam-tags.js      # Steam's populartags per language → data/steam-tags.json (--from <dir> reads saved files)
+├── build.js                     # Per-platform dist/ + store zips, PLATFORM_EXCLUDES, --test build
+├── eslint.config.js, playwright.config.js, package.json
+└── tests/                       # Playwright. *.unit.spec.js run in Node, LIVE specs use the signed-in test account
     ├── auth.setup.spec.js       # Manual Steam login, saves cookies to ~/.playwright-states/steam.json (outside repo)
-    ├── _extension.js            # Shared helpers: getExtensionId, storage read/write/clear, popupUrl
-    ├── _progress-reporter.js    # Reporter #2 (with `list`, wired in playwright.config.js): appends test-results/run.log per finished test. The terminal record dies with an interrupted run and every built-in FILE reporter writes only at the end, which such a run never reaches — so a missing footer line is what says the run was cut off, and the last line says where. Rides along on CI inside the canary's existing failure artifact
-    ├── _steam-live.js           # Authenticated same-origin page helpers for the LIVE specs (userdata read, sessionid, ignore/un-ignore POST, userdata polling, pre-clean). Page-context only — a standalone request context reads dynamicstore anonymously
-    ├── _search.js               # searchUrl(): a /search/ URL with a RANDOM common term per call (pool of ~20 game words). Used by every spec that just needs "a Steam search page" — MI swipe/click surfaces + widget host pages — so automation doesn't hammer one fixed URL (portal/action) and coverage spans different result layouts. Terms all return /app/ game rows, so pickFirstRow keeps working
-    ├── global-setup.js          # Runs once before the suite: snapshots the account's ignored appids, so the teardown can undo exactly what this run added
-    ├── global-teardown.js       # Runs once after: un-ignores strictly the diff against that snapshot, capped at MAX_CLEANUP — a bad snapshot must never wipe the user's own ignore list
-    ├── _cleanup.js              # The pair's shared half: the userdata snapshot/diff (dynamicstore, so no dates and no pagination) and the remove=1 call that undoes the diff
-    ├── _fixtures.js             # The test/page fixtures: Chromium loads an MV3 extension only in a PERSISTENT context, so the default page/context never injects a content script. Option `scale` (the device pixel ratio, as Windows display scaling sets it)
-    ├── _firefox.js              # Firefox has no --load-extension: the add-on goes in over the Remote Debugging Protocol (installTemporaryAddon), with a pinned moz-extension:// UUID
-    ├── _steam-routes.js         # Network-layer Steam stubs for every path that ends in an ignore POST (drainer, MI): world-independent, and no request can reach Steam. Also routeLoginProbe (stubs only the signed-IN /account/ answer: Playwright routes just the first request of a redirect chain, so signed out is real) and signOutElsewhere (drops the login + refresh cookies, keeps the sessionid — a sign-out in another window as every tab sees it)
-    ├── _app-pool.js             # randomAppPage(): any real app page, drawn at random per call — a fixed /app/730/ before every ignore burst is a machine-like pattern in Steam's own logs
-    ├── _tags.js                 # The random /tags/en/<Tag> page the DQ and MI suites open; big pools on purpose, since Steam counts every game the automator lands on as SEEN
-    ├── _palette.js              # src/queue-common/steam-palette.js through vm: every live colour guard reads the PRODUCT's shades instead of retyping them (a guard with its own copy guards nothing)
-    ├── _sale-reward.js          # src/queue-common/sale-reward.js through vm, the network/token/storage/clock supplied by the caller: the unit spec feeds it canned answers, the canary the live API
-    ├── _escape.js               # src/escape.js in a unit sandbox — the storage modules take their write chain (ILAP.serialChain) from it at load time
-    ├── _ignore-log.js           # logFromStorage(): the chunked ignore log reassembled into one oldest → newest array, for specs that read storage directly
-    ├── _curator.js              # The curator endpoint the live guards drive, loaded from src/curator/enumerate.js through vm rather than retyped
-    ├── _settings-schema.js      # loadSettingsSchema(sandbox): runs src/settings-schema.js into a Node unit sandbox, for every unit whose module reads a settings key or default at load time
+    ├── global-setup.js          # Snapshots the account's ignored appids before the suite
+    ├── global-teardown.js       # Un-ignores only the diff against that snapshot, capped at MAX_CLEANUP
+    ├── _cleanup.js              # The snapshot/diff and the remove=1 call both use
+    ├── _extension.js            # getExtensionId, storage read/write/clear, popupUrl
+    ├── _fixtures.js             # Persistent-context fixtures (Chromium loads an MV3 extension only there), `scale` option
+    ├── _firefox.js              # Installs the add-on over the Remote Debugging Protocol with a pinned UUID
+    ├── _progress-reporter.js    # Appends test-results/run.log per finished test, so a cut-off run is visible
+    ├── _steam-live.js           # Signed-in same-origin page helpers for LIVE specs (a request context reads userdata anonymously)
+    ├── _steam-routes.js         # Network stubs for every path that ends in an ignore POST, routeLoginProbe, signOutElsewhere
+    ├── _steam-net.js            # src/steam-net.js in a vm sandbox on Node fetch, for the canary
+    ├── _search.js               # searchUrl(): a /search/ URL with a random common term
+    ├── _app-pool.js             # randomAppPage(): a random real app page
+    ├── _tags.js                 # A random /tags/en/<Tag> page
+    ├── _palette.js              # The product's steam-palette.js through vm, so guards never retype shades
+    ├── _sale-reward.js          # The product's sale-reward.js through vm with caller-supplied network and storage
+    ├── _escape.js               # src/escape.js in a unit sandbox (the storage modules take serialChain from it)
+    ├── _settings-schema.js      # src/settings-schema.js in a unit sandbox
+    ├── _ignore-log.js           # logFromStorage(): the chunked ignore log as one array
+    ├── _curator.js              # src/curator/enumerate.js through vm for the live guards
+    ├── _dlc.js                  # The list a list job stores with the DLC switch on
+    ├── _pixels.js               # Colours at points read off a screenshot (range thumbs, SVG masks)
     ├── canary/
-    │   └── steam-markup.spec.js      # Steam markup canary — the only project that runs on a bare CI runner: no extension, no login, no writes. It opens the public store surfaces and asserts the anchors the content scripts cannot work without are still there, so a storefront reshuffle goes red on a schedule instead of a user noticing the badges stopped appearing. Also the sale-reward API: the product's own check asks GetCurrentDefinition anonymously and the answer must include the store-origin CORS header and one of the two shapes the check reads
+    │   └── steam-markup.spec.js  # Bare-runner canary (no extension, no login, no writes) for Steam markup anchors and the sale-reward API
     ├── cross-cutting/
-    │   ├── history-cap.spec.js       # ilap_ignored_history capped at 20
-    │   ├── build-presets.unit.spec.js # Node unit: scripts/build-presets.js — release dates to year or upcoming (a future, open or day-less current-year date is upcoming), AI, Denuvo, kernel anti-cheat, In-App Purchases and VR Only picks, unread rows dropped, the last row per appid wins in the first row's place, aikeep picks, a verdict over the rules only while its text hash holds, hand-picked AI games by date and in aimanual, a reviewed list (--list) from its in verdicts on ok pages and joined to a scanned one, bad split into known and lesser-known by review count, negative reviews, a simulator name or a known pick, rev stable under reordering
-    │   ├── ai-disclosure.unit.spec.js # Node unit: src/ai-disclosure.js on real disclosures — translation only (the game's name, negations, own text written with AI) and live AI during play (Whispers from the Star kept, development-only and procedural runtime left out)
-    │   ├── build-package.unit.spec.js # Node unit: the store zips build.js writes next to the unpacked folders. Runs a real prod build in beforeAll (so no build step is needed ahead of it) and inspects what it produced: a stale package from an older version is cleared first, manifest.json sits at the archive ROOT with '/'-separated entries (PS 5.1's Compress-Archive writes 'src\main.js' and a bare '.' prefixes './' — both silent upload rejections, which is why build.js reaches for System32's bsdtar), LICENSE ships and LICENSE.MPL does not
-    │   ├── i18n.unit.spec.js         # Node unit: DICT completeness/extras per locale, {n}/{type} placeholder integrity, t() fallback ladder, onLangChange/offLangChange subscriber contract (fires on effective change; a throwing subscriber doesn't block the rest; a retired subscriber stops firing and one that retires itself mid-notify does not skip its neighbour)
-    │   ├── gate.unit.spec.js         # Node unit: IgnoreGate — nextSlot pacing math, 429 penalty escalation/decay/Retry-After, reserve() STOP verdicts (master off, no sessionid, sessionid without a session, probe unreachable → 'offline'), SteamAuth delegation and its tri-state passthrough, serialized pacing, foreground yield, chain survives a throwing claim AND a throwing stop check
-    │   ├── steam-activity.unit.spec.js # Node unit: src/steam-activity.js with the real utils.js — input and page load mark activity (not synthetic input, not our own UI, nothing with the master off), page ignore POSTs counted with status (slash or not), our own marked POSTs skipped once
-    │   ├── native-ignore.spec.js     # Live, signed in: Steam's own Ignore button, its POST answered 429 by context.route → the gate penalty escalates, the slot moves to the click, activity is stamped
-    │   ├── ignore-log.unit.spec.js   # Node unit: IgnoreLog pure selectors (snapshots, undoableCount, reIgnoredAfter, lastUndoneAt, lastUndoneForCurator, cap trim) + serialized-RMW append/markUndone against an async chrome stub
-    │   ├── surface.unit.spec.js      # Node unit: Surface.KEY/hotkey label, isSteamClientUA, resolve (popup only when stored AND not client), isEscapeHotkey
-    │   ├── sw-handoff.unit.spec.js   # Node unit: src/sw-handoff.js — a new sessionid is cached with the halt flag cleared, an unchanged one writes nothing, a halted route is re-armed by the same sid, no sessionid reads and writes nothing
-    │   ├── ignored-total.unit.spec.js # Node unit: StatsLogic.totalState/displayTotal (Steam's size plus the counter's move since the read, null before any read) and src/ignored-total.js — a stale or missing snapshot is re-read once on a live session, a fresh one or another tab's recent attempt costs nothing, a signed-out page claims the attempt and reads nothing, master off reads and claims nothing, an empty read needs the fresh probe, a failed read records nothing, a read within 15 s of a gate slot is not even made
-    │   ├── store-locales.unit.spec.js # Static: both manifests take name/description from _locales with default_locale en, one locale per UI language (browser spelling: zh_TW, pt_BR), every locale keeps the brand and fits the store limits (name 50 for AMO — every locale, not only the default — summary 132 for CWS)
-    │   ├── settings-schema.unit.spec.js # Node unit: isOn, legacy shortcut mapping, normalizeUnignore, defaults, frozen schema
-    │   ├── load-order.unit.spec.js   # Static: the same scripts in both manifests but for the declared per-platform exceptions (FIREFOX_OMITS, and every Chromium-only script must be one of them), providers load before readers in all three worlds, no bare load listener, no get(null). PROVIDERS is hand-kept — a facade member left out of it is unguarded, so it has to grow with the facade (ILAP_* globals and per-feature members included; namespaces opened with `|| {}` in several files are tracked by their MEMBERS instead). LAZY_READS is the exemption list: a read inside a function behind an absence branch, not a module-scope capture
-    │   ├── progress-reporter.unit.spec.js # Node unit: the run.log footer counts tests by final outcome, not attempts
-    │   ├── migrate.unit.spec.js      # Node unit: src/migrate.js onInstalled — install→'widget', update+absent key→'popup', present key untouched, lastError→no write, other reasons no-op; onStartup re-assert (absent key→'widget' no-glow, present key untouched, yields to a same-lifetime install/update event); the sessionid reap — no chrome.alarms ⇒ ilap_sw_sid + ilap_sw_halt removed with no event fired and nothing else touched, chrome.alarms present ⇒ the cache kept (opts.alarms stands in for the platform)
-    │   ├── background.unit.spec.js   # Node unit: Phase-3 SW drain host (src/background.js) — the REAL gate/store/drainer/ignore-log/migrate modules loaded through a stubbed importScripts into a worker-shaped sandbox; drains a job from the sid cache (paced by the real gate, alarm cleared when done), no-sid → no POST, 2-consecutive-fail halt engages before an appid burns + fresh-sid revival, long 429 penalty → no slot claimed + alarm at the penalty end, alarm handler kicks a pass, live foreign lease respected; an unreachable login probe and a confirmed logout both KEEP the retry alarm (neither ends with a write this worker hears, and parking would strand the drain); only master-off parks it
-    │   ├── fetch-timeout.unit.spec.js # Node unit: fetchWithTimeout — every Steam fetch has a deadline, so a hung request fails like a network error instead of wedging its caller (the drainer's `draining` latch above all); the strict userdata read keeps each game's ignore reason (Map), the lenient one only the appids (Set); that read's `owned` (rgOwnedApps) is a Set, null when the field is missing or not a list
-    │   ├── login-probe-cache.unit.spec.js # Node unit: the IGNORE-side login gate — what probeLoginCached reuses and for how long (a confirmed session, a confirmed sign-out, never a failed probe; a burst collapses to one GET), behind SteamAuth's DOM short-cut
-    │   ├── name-resolve.unit.spec.js  # Node unit: resolveGameName — the DOM strategies first, the appdetails endpoint only when ALL of them miss (a bare <a><img></a> capsule has no name at all); a malformed %-sequence in the href slug is a strategy miss, not a throw
-    │   ├── sanitize-name.unit.spec.js # Node unit: sanitizeName, the storage-boundary normalizer for names captured from Steam's DOM (game titles, curator names)
-    │   ├── session-id.unit.spec.js   # Node unit: getSessionID picks the `sessionid` COOKIE, not any cookie whose name ends in it — a wrong CSRF token 400s every POST silently
-    │   ├── stats-labels.unit.spec.js  # Node unit: the Last-Ignored source labels as one table, and the MI reason → label mapping both drain hosts share, and historyState (a change of reason: in the history, not in the count)
-    │   ├── stats-race.unit.spec.js    # Node unit: overlapping stats saves over an ASYNC storage stub (the worst case a synchronous one cannot reproduce) — the serialized RMW must lose no increment
-    │   ├── automation-notice.unit.spec.js # Node unit on a fake DOM: AutomationNotice.confirmOnce — only real input accepts (forged clicks do nothing), Cancel/Esc/backdrop decline, a drag from the card to the backdrop does not; it always settles: closed or removed by a page script → declined and the next run asks again; accepted once → never asked again
-    │   ├── sale-reward.unit.spec.js  # Node unit: SaleReward.check — no/ended sale → allowed; 0/3 → pending; 3/3 → allowed; unreadable status while a sale runs → unknown; earned (till the sale ends) and no-sale (a minute) reused for exactly as long as they hold, unearned/unreadable never, a refusal replaces a cached no-sale, shared through storage, one request round for concurrent checks, corrupt records ignored; numbers sent as strings read as numbers, a null window / zero item count / unreadable earned count → unknown; an earned answer is not reused for another account; a fresh check (DQ Start) re-asks over 'none' but reuses 'done'; a non-empty answer without a definition → unknown
-    │   └── sw-restart.spec.js        # Survives chrome.runtime.reload + page reload
+    │   ├── load-order.unit.spec.js         # Both manifests agree but for FIREFOX_OMITS, providers load before readers in all three worlds, no get(null). PROVIDERS is hand-kept
+    │   ├── background.unit.spec.js         # The SW drain host with the real modules in a worker-shaped sandbox
+    │   ├── build-package.unit.spec.js      # The store zips build.js writes (runs a real build)
+    │   ├── build-presets.unit.spec.js      # scripts/build-presets.js rules
+    │   ├── store-locales.unit.spec.js      # _locales names and descriptions fit the store limits
+    │   ├── migrate.unit.spec.js            # src/migrate.js
+    │   ├── sw-handoff.unit.spec.js         # src/sw-handoff.js
+    │   ├── sw-restart.spec.js              # Survives chrome.runtime.reload + page reload
+    │   ├── gate.unit.spec.js               # IgnoreGate pacing, penalty, stop verdicts
+    │   ├── steam-activity.unit.spec.js     # src/steam-activity.js
+    │   ├── native-ignore.spec.js           # LIVE: Steam's own Ignore button answered 429 escalates the gate
+    │   ├── fetch-timeout.unit.spec.js      # fetchWithTimeout and the userdata read shapes
+    │   ├── login-probe-cache.unit.spec.js  # probeLoginCached reuse rules
+    │   ├── session-id.unit.spec.js         # getSessionID picks the exact `sessionid` cookie
+    │   ├── name-resolve.unit.spec.js       # resolveGameName
+    │   ├── sanitize-name.unit.spec.js      # sanitizeName
+    │   ├── stats-labels.unit.spec.js       # History source labels
+    │   ├── stats-race.unit.spec.js         # Overlapping stats saves lose nothing
+    │   ├── history-cap.spec.js             # ilap_ignored_history capped at 20
+    │   ├── ignored-total.unit.spec.js      # The ignored-total snapshot and its poll
+    │   ├── ignore-log.unit.spec.js         # IgnoreLog selectors and serialized writes
+    │   ├── i18n.unit.spec.js               # DICT completeness, placeholders, t() fallback, language subscribers
+    │   ├── settings-schema.unit.spec.js    # Settings normalizers
+    │   ├── surface.unit.spec.js            # Surface helpers
+    │   ├── creators.unit.spec.js           # Creator mirror transforms and page parsers
+    │   ├── ai-disclosure.unit.spec.js      # AI disclosure word rules on real disclosures
+    │   ├── ai-max.unit.spec.js             # MAX's list order and feed
+    │   ├── preset-run.unit.spec.js         # A built-in list run and ⟳ auto-update
+    │   ├── dlc.unit.spec.js                # DLCs following their game
+    │   ├── news.unit.spec.js               # News.markSeen
+    │   ├── toast.unit.spec.js              # The push card
+    │   ├── automation-notice.unit.spec.js  # The one-time notice accepts real input only and always settles
+    │   ├── sale-reward.unit.spec.js        # SaleReward.check verdicts and caching
+    │   └── progress-reporter.unit.spec.js  # run.log footer counts
     ├── explore-queue/
     │   ├── _helpers.js
-    │   ├── start-prompt.spec.js      # Toast, mode badge, Close button; the one-time automation notice; auto-advance locked while the sale reward is unearned; Steam's own Next tooltip stays off under the lock, even after a hover before it
-    │   ├── intent-and-reload.spec.js # ACTIVE persistence, reload regression, nav token
-    │   ├── ai-high.spec.js           # End-to-end on a rewritten queue page with no reviews: High ignores it for a disclosure in another language; a Mature block or a lower level ignores nothing
-    │   ├── ai-verdict.unit.spec.js   # Node unit: AiVerdict (High only, listed games by aikeep, newer ones by the word rules) and the page read (both blocks of one id)
-    │   ├── bad-mode-ignore.spec.js   # End-to-end: finds and ignores a Mixed/Negative game
-    │   ├── disable.spec.js           # Disable button → ilap_q_master=false
-    │   ├── master-off.spec.js        # Global master: teardown of toast + outline + micro-badge; no resume in place, only a fresh ?queue= entry; off before the visit → no toast
-    │   ├── decision-matrix.spec.js   # DecisionEngine bad/all × SPARE/IGNORE/NO_REVIEWS
-    │   ├── mode-live.spec.js         # Mode badge live-updates on ilap_q_mode change
-    │   ├── badge-position.spec.js    # DOM: IGNORED/SPARED label + upper-right 2/3 plate + tooltip no-wrap (about:blank, no login)
-    │   ├── ui-contract.unit.spec.js  # Node unit: the toast's contract with the page it is drawn into — every control wired behind the real-input guard, and no child reached by document id (a page's decoy id used to take the handler)
-    │   ├── review-classify.unit.spec.js # Node unit: ReviewAnalyzer.classify — the fail-safe gate that turns resolved review-summary colours into IGNORE / SPARE / NO_REVIEWS
-    │   └── automator.unit.spec.js    # Node unit: processedSession marks an appid only on a landed ignore — gate stop / failed POST un-mark (retryable after re-enable); a throw after the POST still releases the in-flight latch; a Stop during the gate wait sends nothing, during the POST keeps the ignore but not the advance; a revive during the wait re-runs the page; ONE pending Next advance (a re-schedule replaces the first handle so Stop can cancel what is left; an EQ advance is a full document load, so no timer outlives its page); and what may re-enter run() — a real ilap_q_master false→true revives in place, an unchanged-value write and any write that includes the global master do not; ExtensionSettingsService subscribes to the LOCAL area only (its get/set already are), so no other area can reach currentSettings and put decide() in 'all' mode
+    │   ├── automator.unit.spec.js        # Stop/revive discipline, one pending Next, what may re-enter run()
+    │   ├── review-classify.unit.spec.js  # ReviewAnalyzer.classify (fail-safe)
+    │   ├── ai-verdict.unit.spec.js       # AiVerdict
+    │   ├── tag-verdict.unit.spec.js      # PageTags + TagVerdict
+    │   ├── ui-contract.unit.spec.js      # The toast's controls behind the real-input guard, no lookup by document id
+    │   ├── ai-high.spec.js               # AI High in a run on a rewritten page
+    │   ├── tag-high.spec.js              # Tags High in a run on a rewritten page
+    │   ├── start-prompt.spec.js          # Toast, notice, sale-reward lock
+    │   ├── intent-and-reload.spec.js     # ACTIVE persistence, reload, nav token
+    │   ├── bad-mode-ignore.spec.js       # Finds and ignores a Mixed/Negative game
+    │   ├── decision-matrix.spec.js       # DecisionEngine matrix
+    │   ├── disable.spec.js               # Disable button → ilap_q_master=false
+    │   ├── master-off.spec.js            # Global master teardown
+    │   ├── mode-live.spec.js             # Mode badge follows ilap_q_mode
+    │   └── badge-position.spec.js        # IGNORED/SPARED plate layout
     ├── discovery-queue/
-    │   ├── _modal.js                 # Shared rig for the three LIVE DQ specs: open the modal, read the card the automator is looking at
-    │   ├── ui.spec.js                # Panel injection, Start/Stop cycle, checkbox, modal close
-    │   ├── master-off.spec.js        # ilap_q_master=false leaves the panel mounted (the Classic Discovery Queue switch does not gate the modal); ilap_master_enabled false → panel not mounted / retracted; the global master coming back re-mounts the panel at its DEFAULTS (green Start, Keep High Score unticked — the VISIBLE half only, since `ui.mount` always draws a fresh checkbox; the automator's own flag is asserted in controller.unit.spec.js)
-    │   ├── controller.unit.spec.js   # Node unit: DiscoveryQueueController teardown — `_teardown` clears the automator's `skipPositive` alongside the panel on BOTH routes into it (either master flag going off, and the modal closing), so the fresh unticked checkbox the next `mount()` draws is not a lie; the re-mount after a re-enable agrees on both sides; and a Stop click deliberately does NOT clear it (the panel is still on screen with its box ticked), which is why the reset lives in `_teardown` and not in `stop()`. Real Automator, faked UI (the real one needs a document); `window.ILAP.Discovery.Controller` is exported for this, like the three modules it wires together
-    │   ├── registry.unit.spec.js     # Node unit: cross-tab DQ cap — tryAcquire fills to CAP=2 then refuses, TTL reclaim, release
-    │   ├── ui-contract.unit.spec.js  # Node unit: the panel sits in Steam's modal, so every control (Start, Keep High Score) must refuse a forged event — Playwright's own clicks are trusted, so no E2E can see this
-    │   ├── sale-reward-account.spec.js # LIVE, no ignores: the account read from the page's REAL webapi token (JWT `sub`) is the SteamID Steam's data-userinfo reports, and another account's cached 'done' does not unlock Start (reward route-faked 0/3)
-    │   ├── keep-high-score.spec.js   # LIVE: what the checkbox DOES — spare the well-reviewed, ignore the rest. The only coverage it had was that it ticks, which is how a shipped release spent a version silently ignoring nothing after Steam repainted the Mixed shade
-    │   ├── palette.spec.js           # LIVE: the DQ arm of the palette guard — the modal is behind a login, so this half cannot live in the anonymous canary
-    │   ├── markup.spec.js            # LIVE, one real ignore: the modal markup the automator reads, primary path by primary path (hashed carousel + its centred children[2], Ignore/Next SVG prefixes, one hashed class on an untouched Ignore button and a second after a click). Each has a fallback that keeps every other spec green when it drifts; anchors read out of logic.js
-    │   └── automator.unit.spec.js    # Node unit: stop discipline — throw mid-_loop still stops (no zombie slot); the loop reads the .FullModalOverlay dialog, not the first dialog on the page; Stop during confirm poll refuses the Next advance; confirm-fallback pacing (settle-first, ×2 backoff, ≤3 GETs)
+    │   ├── _modal.js                    # Opens the modal, reads the current card
+    │   ├── automator.unit.spec.js       # Stop discipline, confirm pacing
+    │   ├── controller.unit.spec.js      # _teardown resets skipPositive (Stop does not)
+    │   ├── registry.unit.spec.js        # Cross-tab cap
+    │   ├── ui-contract.unit.spec.js     # Panel controls refuse forged events
+    │   ├── ui.spec.js                   # Panel injection, Start/Stop
+    │   ├── master-off.spec.js           # Global master and ilap_q_master
+    │   ├── sale-reward-account.spec.js  # LIVE: the token's account matches the page's
+    │   ├── keep-high-score.spec.js      # LIVE: the checkbox spares the well-reviewed
+    │   ├── palette.spec.js              # LIVE: the modal's review shades
+    │   └── markup.spec.js               # LIVE, one real ignore: the modal markup the automator reads
     ├── manual-ignore/
     │   ├── _helpers.js
-    │   ├── swipe-gesture.spec.js     # Right/left swipe, threshold, master toggle, dedup; on a capsule Steam greys out (greyOut, _helpers.js, with userdata routed to list it at reason 0) a right swipe with the reason Steam has queues, sends and shows nothing, a left swipe tints it blue and POSTs reason 2 once — uncounted and kept out of the ignore log; hovering the tinted flag on Steam's own markup surfaces it and shows the floating tooltip
-    │   ├── shortcut-key.spec.js      # Ctrl+Click, dual shortcuts coexist
-    │   ├── containers.spec.js        # ContainerStrategyProvider: search/storefront/React/tag/app detail + seasonal-sale hero capsule (.hero_capsule: empty overlay anchor, art is a sibling img → Wrapper strategy, hero badge; skips outside sales)
-    │   ├── persistence.spec.js       # Reload restores badge from ilap_session_map_v2
-    │   ├── master-off.spec.js        # Global master: badges (and the mutation observer that repaints them) go with it, come back on re-enable; a swipe while off badges/queues nothing; and on a /tags/ page EVERY badge goes — all stacked blocks and all duplicate capsules of one game (a badged capsule is cloned, ILAP artifacts stripped, when Steam doesn't render a duplicate that run), blur/veils with them
-    │   ├── session-ends-elsewhere.spec.js # Signed out in another window (signOutElsewhere): on the old page a greyed capsule is tinted and queued through the stale header, and its refused POST is held with nothing said; a new window refuses a swipe on a game the account ignores and its Total Ignored poll reads nothing; the old page's stale header lets a plain swipe through, its refused POST is held (badge kept, no 'failed' card, no count) and lands once after the park when the session is back; an un-ignore there sends no rollback and leaves ilap_ignored_total alone
-    │   ├── logged-out.spec.js        # Signed out (cookies cleared, but Steam still sets a sessionid): a swipe badges/queues nothing, a planted job is never drained (the gate alone), and a page that loaded signed-out recovers on the next gesture once the session appears
-    │   ├── solo-unignore.spec.js     # Solo un-ignore gesture E2E: zigzag → pending mark → remove=1 → badge gone; refusal keeps the badge and raises the card; unbadged capsule inert; binding 'off'; the hard-wired badge click — either button, no setting involved — fires even at 'off' but still obeys the master toggle; the shared bindings ('ctrlKey' click, a freed 'swipeLeft'); an unrecognised stored binding falls back to the default
-    │   ├── bindings.unit.spec.js     # Node unit: which action a click/swipe/circle resolves to across the THREE selects — the shared vocabulary (ctrlKey click, freed swipeLeft, the circle bound to an ignore), 'off', gesture values never matching a click, the master toggle, the circle beating the swipe it also completes, and the precedence a hand-edited double binding falls back on (ignore wins, never the rollback)
-    │   ├── shot.unit.spec.js         # Node unit: ShotAnimator — random deals the four styles to four capsules, a capsule keeps its plan until the droplist changes, the swipe and the hole fit small capsules (search row, bundle row), a stamp needs the middle and its ring, reduced motion half the capsule
-    │   ├── marks.unit.spec.js        # Node unit: BadgeMarks restores only the rows this tab could have written (digit appids, no future time) and round-trips add/delete/save, a swipe takes the AI flag off; TintMarks counts Steam's grey until the game is un-ignored here, paints on greyed links only, clear/hide untint; BundleMarks keeps bundle keys only, a dropped mark unrenders, paint badges art links only and reads nothing with no mark
-    │   ├── master-gate.unit.spec.js  # Node unit: IgnoreManager master gate on the render paths — a switch turned off while a swipe awaits its enqueue paints no badge but keeps the session entry, so the re-enable refreshAll repaints it; `window.ILAP.ManualIgnore.IgnoreManager` is exported for this; collaborators required; a badge paints on its own appid only; a capsule Steam greys out queues the gesture's reason and tints Steam's flag instead of badging (the same reason twice queues once, a 'failed' pulse untints, a stale grey after an 'undo' pulse badges, master off/on strips and repaints the tints); after a sign-out elsewhere: a plain capsule is refused at the gate without latching, no rollback is queued, and taking back an unsent ignore needs no session; the browsing switch's marks: the AI mark (an "AI" under a red prohibition sign) rendered for a markAuto game and kept across a reload, dropped with the badge, a hand un-ignore (cancelled or rolled back) spares the game, one refused by the cooldown or signed out spares nothing
-    │   ├── creators.spec.js          # Creator ignore E2E on Portal 2 (Valve): the pill ignores, greys every Valve link, writes the mirror and the history, and takes it back; the pill without GetItems (clan id read from the creator page); keyboard focus and Tab reach the pill, Escape folds it; a followed creator gets a locked pill with its reason and its swipe is refused with a card; a creator with no page (Hede, a search link, GetItems with no clan id) gets a locked pill whose tooltip says why and queues nothing; a swipe ignores like the pill; master off shows neither pill nor grey. curators/ajaxignore is answered by a route
-    │   ├── creators-ui.unit.spec.js  # Node unit: CreatorControl.request — the clan id read once per creator page path, a followed creator refused, an ignored one left, the rollback with the account's name, no page → card, signed out or master off → nothing, a full job → card; creatorPath accepts only store creator pages
-    │   ├── bundle.unit.spec.js       # Node unit: a /bundle/ or /sub/ link → a bundle intent (a game link wins), the confirm-by-a-second-swipe flow and its cards, signed out does nothing, fetchBundle's GetItems request (language, country, one paced read) and both answer shapes
-    │   ├── ai-browse.unit.spec.js    # Node unit: AiBrowse — the AI games of a page as one batch of auto entries, nothing while the switch or master is off or signed out, no Steam read on a page with no AI game, the open game page's own game, a dialog's and a marked one left, the boxes' games kept and looked at again when a box moves, games ignored/owned/wishlisted/spared skipped, a failed spared read shoots nothing, one entry per game with all its links, one look per game per page, a failed account read not retried at once, a batch the MI job has no room for said nothing and tried again after a wait, a scan asked for mid-scan run once after it
-    │   ├── ai-browse.spec.js         # E2E on our own page on the store's origin (userdata and the ignore POST stubbed): the AI games shot, badged and ignored at reason 0 and the plain game and the dialog's left, nothing with the switch off, owned and wishlisted games left, a capsule added later shot in the style picked, the red swipe and the crossed-out AI drawn, the crossed-out AI with no style picked, the 67th shot drawing the 67, random giving four capsules the four styles and an emoji of the grid, the shot drawn on its capsule's own layer and moving with the page, a capsule just in from the window's bottom waiting until its shot fits, no shot or POST before the art loads, the swipe fitting a 120×45 row, a game un-ignored on its badge stored in ilap_ai_spared and left after a reload, the only game High flags, the AI mark on the badge (letters and the red ring), a stamp's flight on the fixed layer at more than three capsule heights that lands in the capsule and leaves no layer, no shot under reduced motion, the open game page's own game left
-    │   ├── ai-flag.spec.js           # E2E: the AI flag next to Steam's own flags — Steam's place on a search row (its rules copied from its stylesheets), under IN LIBRARY, alive through Steam's re-flag, no pointer (hover and click reach the capsule), folded on a small flagged capsule, hidden while a trailer plays, reduced motion, Off/master/Medium; live: Steam's hover card over a flagged search row, the header search suggestions
-    │   ├── ai-page.spec.js           # E2E: the AI note on a game page — before the tags, the developers' words, the button down to the AI block (not the Mature one of the same id), kinds, a game newer than the lists, level and master with its height moving, a kept game, reduced motion, the flag's tooltip and the buttons' names, the fold to the header image for every game page, fewer quoted lines on a column with Steam's sizing; live on app 3384720 with the air under the description
-    │   ├── ai-page.unit.spec.js      # Node unit: AiPageNote.verdict — a listed game by the lists' kind, a kept one away, an unlisted one by its disclosure and the word rules, Off and master off, the fold option, the hooks required
-    │   ├── zigzag.unit.spec.js       # Node unit: ZigzagTracker (solo un-ignore gesture) — a swipe and its release-jitter are NOT a zigzag, a too-short backtrack is not either, right-left / left-right and circles BOTH ways fire (X-only ⇒ CW and CCW are indistinguishable, asserted as a documented consequence)
-    │   ├── tag-page.spec.js          # The /tags/en/<Tag> sale page (NOT /tag/browse/): several DISTINCT capsule blocks, each its own ContainerStrategyProvider path, Steam's floating hover-preview popovers included
-    │   ├── queue-full.spec.js        # A swipe past MI_MAX is refused outright — no badge, and the "queue stuck" push card instead
-    │   ├── dropped-ignore.spec.js    # A deferred swipe whose POST is refused for good (the region-lock pair: 400 + appdetails success:false) drops its optimistic badge and raises the card — it must not silently evaporate minutes later
-    │   ├── blur-pick.unit.spec.js    # Node unit: which element gets blurred — the per-element filter over an <img>/<video> cover, or a backdrop veil under the badge when the cover is a CSS background on the badge's OWN element
-    │   ├── container-fallback.unit.spec.js # Node unit: where the badge anchors on a tall sale capsule — the cover-art container, not the whole link (bottom:0 of the link drops it on the price row)
-    │   └── popup-history.spec.js     # Stats reach popup; source label per reason
+    │   ├── swipe-gesture.spec.js            # Swipes, greyed capsules, gesture trail
+    │   ├── shortcut-key.spec.js             # Ctrl+Click
+    │   ├── solo-unignore.spec.js            # Zigzag un-ignore and the badge click
+    │   ├── bindings.unit.spec.js            # Which action a click/swipe/circle resolves to
+    │   ├── zigzag.unit.spec.js              # ZigzagTracker
+    │   ├── containers.spec.js               # Badge placement per surface
+    │   ├── container-fallback.unit.spec.js  # Badge anchor on tall sale capsules
+    │   ├── tag-page.spec.js                 # /tags/en/<Tag> sale pages
+    │   ├── persistence.spec.js              # Reload restores badges from ilap_session_map_v2
+    │   ├── marks.unit.spec.js               # BadgeMarks / TintMarks / BundleMarks
+    │   ├── badge-renderer.unit.spec.js      # BadgeRenderer on a fake DOM
+    │   ├── blur-pick.unit.spec.js           # Which element gets blurred
+    │   ├── master-off.spec.js               # Global master strips and restores every mark
+    │   ├── master-gate.unit.spec.js         # IgnoreManager gates and greyed-capsule tints
+    │   ├── logged-out.spec.js               # Signed out does nothing
+    │   ├── session-ends-elsewhere.spec.js   # Sign-out in another window
+    │   ├── queue-full.spec.js               # A swipe past MI_MAX is refused with a card
+    │   ├── dropped-ignore.spec.js           # A POST refused for good drops its badge with a card
+    │   ├── popup-history.spec.js            # Stats reach the popup
+    │   ├── creators.spec.js                 # Creator ignore E2E
+    │   ├── creators-ui.unit.spec.js         # CreatorControl.request
+    │   ├── bundle.unit.spec.js              # Bundle intents and fetchBundle
+    │   ├── pack-button.spec.js              # LIVE (POSTs faked): the DLC/bundle page button
+    │   ├── pack-button.unit.spec.js         # What a pick stages, fetchAppDlcs
+    │   ├── shot.unit.spec.js                # ShotAnimator
+    │   ├── ai-browse.unit.spec.js           # AiBrowse
+    │   ├── ai-browse.spec.js                # Browsing level E2E on our own page on the store origin
+    │   ├── ai-marks.unit.spec.js            # AiMarks scan cost
+    │   ├── ai-flag.spec.js                  # The AI flag in Steam's flag geometry
+    │   ├── ai-page.spec.js                  # The AI note on a game page
+    │   ├── ai-page.unit.spec.js             # AiPageNote.verdict
+    │   ├── tag-browse.spec.js               # Tags level E2E
+    │   ├── tag-games.unit.spec.js           # TagLookup, fetchTopTags, TagCatalog
+    │   ├── page-tags.spec.js                # Tinted tag ovals on a game page
+    │   ├── list-frame.spec.js               # The red IGNORED frame on a list-ignored game's page
+    │   └── list-frame.unit.spec.js          # Which list the frame names
     ├── popup/
-    │   ├── popup-main.spec.js        # Master toggle, counters, history, XSS, live update
-    │   ├── queue-rows.unit.spec.js   # Node unit: what one job's strip says from the record and the snapshot, with the real store, lease and filters: escaping, status from the lease, a gesture job's remaining, an unknown type, the current curator, the skip marks, Remove's two answers
-    │   ├── list-revs.unit.spec.js    # Node unit: what a built-in list's + queues and when it counts as done as the AI tab's boxes move, and that a missing collaborator refuses construction
-    │   ├── settings.spec.js          # Queue toggles, mode, shortcut selects, mutual exclusion across ALL THREE selects, which offer the SAME bindings (the circle included), the un-ignore select (default 'zigzag', writes ilap_unignore_key, labels 'off' as the hard-wired badge click, self-heals an unknown stored value back to the default, and has NO hover hint at all — the native title naming the zigzag was dropped in 1.3.0, so the row is asserted to have neither `title` nor `data-i18n-title`); master off: every greyed control is `inert` (focus refused, so no keyboard flip) except the surface row, the tab line and its panel, lifted live on re-enable
-    │   ├── presets.spec.js           # Built-in lists drawer (popup only, nothing drained): slides out and back over several frames, the block on the bottom and as tall as its rows, the arrow glyph, the year list growing the block upward, a block taller than the panel scrolling inside itself only; this-year default and the year droplist's order, the whole lists in order with counts; staging a year / Denuvo / each whole list as its own job, "In queue" / "✓ Ignored" in place of the +, a changed rev and an undone mark re-offered, an open drawer following the queue, the full-queue message, the inert flying copy, keyboard and Escape, the Kernel access tip on hover and on its +, inside the drawer
-    │   ├── queue.spec.js             # Queue tab: the empty queue (0 + hint), tab count, the strip (the curator filter bar and its tip, the whole name over a cut one in the same type, the mini bar stretching over the name at a fixed height, its status colours, percent), pause/remove, running indicator, colours, the queue and settings tabs taking turns (never both panes on one frame), Remove asking first (✓ and ✕ in the two button slots), the master-off exemption (jobs survive the flip and stay REMOVABLE inside the dimmed panel while Pause/Resume is disabled), and the real toggle writing only its own key (every stored status left as it was), the library line under the ⚠ and under a pending job's clock, updating live
-    │   ├── undo.spec.js              # Undo applet: droplist stages an undo job from popup mode (no surface lock), disabled-empty tooltip contract, undo-job row renders localized without a filter line, pause/remove round-trip; the −[ ]+ stepper (steps, never goes negative, stops at the undoable ceiling, hold auto-repeats with a growing step and stops on release), typed digits still clamped, a click on the EMPTY field taking the whole undoable list, the droplist selecting no text under a drag, and the field/stepper aria-labels localized and following a language switch
-    │   ├── surface-stub.spec.js      # popup.html surface routing: widget mode → signpost stub (switch button free with a busy queue; aggregate done/total progress line + ilap_sw_halt hint, live-updating); popup mode → full UI; live flip reloads
-    │   ├── tooltips.spec.js          # Our own (non-native) popup tooltips measured against the panel edges in EVERY shipped locale: undo tip (disabled + enabled), the Total Ignored tip (not read / read, bold number, as wide as its text, 1.5 s dwell), every tab line button's tip (named as its aria-label) and the DQ master switch's tip (which replaced that switch's native title in 1.3.0); no native titles on the line; the tab tips' 0.4 s dwell
-    │   ├── language.spec.js          # The language itself: a pick writes ilap_lang and relabels the UI, a stored locale applies on open, a change from another context re-renders live, and the settings panel relabels with it
-    │   ├── ai-tab.spec.js            # AI tab (popup only, nothing drained): the level at Low with the crossed-out AI by default and its animation on, the animation toggle (its tooltip, off dims the styles, stored and read back), a level stored only by its apply button with the boxes it sets and read back (by click and keyboard, the pane keeping its height), a box ticked on the stored level stored at once and one moved with a level waiting for the apply, a level dropped as the tab shuts, Max with no apply button storing nothing, the slider refusing page script, the shot droplist stored and read back (the menu inside the window, the keyboard path), both boxes clear by default, a ticked box stored on trusted input only and read back, a ticked box taking its games out of the open drawer's count and the staged job with a tagged rev, a list run with a box ticked offered again once the box is clear, a run with none ticked staying done, the pane in the interface language
-    │   ├── a11y.spec.js              # Section 508 (WCAG 2.0 AA) with our own checks, no new dependency: title and lang following the interface language, a name for every control in every tab and the drawer, text contrast in every state, focus rings on the hidden inputs, tooltips and the history on keyboard focus, the language menu and the drawer by keyboard, Escape and aria-pressed in the undo menu
-    │   ├── motion.spec.js            # Every show and hide has its motion: elements sampled frame by frame while they change (the Undo menu, message, tab line and pane switch, a droplist, a queue strip gone elsewhere or new), and none with reduced motion
-    │   ├── popup-height.spec.js      # The toolbar popup's HEIGHT BUDGET: both browsers cap the window at 600px and scroll inside it, and nothing in the page can raise that ceiling. Tallest states, each walked in every locale: the settings tab + Manual Ignore, the queue tab on three jobs (the cap; the two gesture jobs past it may scroll), the open language menu (inside the window, the panel's height unchanged), and the lists drawer with its year list open ending inside the panel. The first walk also checks that the gesture hint labels stay on one line
-    │   └── tabs.spec.js              # The tab line: open/fold/switch, the panel's height moving over frames and clipping meanwhile, ilap_popup_tab stored and restored, arrow keys with one roving tab stop, localized names and tips, the line's order, the language droplist's open, pick and outside click
+    │   ├── popup-main.spec.js       # Master toggle, counters, history, XSS, live update
+    │   ├── settings.spec.js         # Settings screen and selects, master-off inert
+    │   ├── language.spec.js         # Language pick and relabel
+    │   ├── tabs.spec.js             # The tab line
+    │   ├── ai-tab.spec.js           # AI tab
+    │   ├── tags-tab.spec.js         # Tags tab
+    │   ├── presets.spec.js          # Built-in lists drawer
+    │   ├── list-revs.unit.spec.js   # A list's rev and done state as the AI boxes move
+    │   ├── queue.spec.js            # Queue window strips and actions
+    │   ├── queue-rows.unit.spec.js  # What a strip says
+    │   ├── undo.spec.js             # Undo applet
+    │   ├── news-dot.spec.js         # News dots
+    │   ├── surface-stub.spec.js     # Popup window routing by surface mode
+    │   ├── tooltips.spec.js         # Own tooltips inside the panel in every locale
+    │   ├── a11y.spec.js             # Section 508 checks
+    │   ├── motion.spec.js           # Every show/hide animates, none with reduced motion
+    │   └── popup-height.spec.js     # The 600px toolbar popup budget in every locale
     ├── curator/
-    │   ├── _helpers.js               # interceptIgnoreApi + routeUserdata stubs (no real ignores) + the queue/log readers both LIVE specs assert on
-    │   ├── button-menu.unit.spec.js  # Node unit: what the curator button's menu says from the queue's state: the pill and cross, locked rows, the re-stage warning, escaping
-    │   ├── enumerate.unit.spec.js    # Node unit: parseResults / categorize / filterAppids / buildUrl / paged enumerate
-    │   ├── store.unit.spec.js        # Node unit: evictCache (TTL+LRU), isFresh (cache.js), lockFree (lease.js) + serialized queue RMW / cursor keys (chrome stub) + setOwned (written only on a change, refused for a job gone) and the owned key removed with its job
-    │   ├── enqueue-service.unit.spec.js # Node unit: staging outcomes (add / the other review type as its own job / covered no-op / full; gesture jobs outside the cap) and resolve (cache-vs-enumerate, mid-enumeration removal bail, enumerate-failure drop, hand-pause survival)
-    │   ├── enqueue.spec.js           # Curator-page button (live): injection+logo, dropdown, stage job, Added state (square + tip, "In queue" pill + cross, locked rows), the cross removing a job, the other review type as a second job, square/locks following the queue, width ratchet, 3-job cap, cross-window open-menu sync, logged-out no-inject, master-off no-inject + live remove/restore (queue untouched), popup-mode staging works (not surface-gated)
-    │   ├── drainer.unit.spec.js      # Node unit: drainer lease discipline — dedupe-skip run heartbeats the lease, and so does a POST in flight (the beat stops with it, a renewal still in flight is awaited); a curator's other review type added during the gate wait (real Store + EnqueueService) waits as its own job behind the first, and the real lease keeps the two from draining at once; lease stolen during the gate wait stops before the POST; standby interval armed only while a job exists (and standbyMs:0 disables it — the SW host); undo branch (inverse dedupe + remove=1 + markUndone, re-ignored-after-snapshot skip); curator ignores appended to the undo log; a MAX_FAILS drop leaves a durable `skipped:'failed'` log entry (and an undo drop leaves none); boot sid-cache block (change-only ilap_sw_sid writes, halt re-arm, logged-out no-op); the MIN_PASS_GAP_MS floor on passes that reach the network (back-to-back kicks cost ONE userdata GET, the rest deferred into one trailing re-kick; a pass the gate stopped earns no gap); a change of reason (an MI swipe with the reason Steam does not have is POSTed, history only, not logged; the same reason is a dedupe; a curator job skips any reason; both rollbacks un-ignore whatever the reason; an in-flight cancel of a change is left standing); the library guard (an owned game skipped with no POST, its count written before the cursor reaches it and for a job waiting behind, counted again each pass, a read without rgOwnedApps stops the pass, a swipe still ignores an owned game)
-    │   ├── undo-service.unit.spec.js # Node unit: UndoService staging — snapshot semantics (unique newest-first, undone skipped, time window), added/empty/exists/full outcomes (gesture jobs outside the cap), one-undo-at-a-time
-    │   ├── drain.spec.js             # Drainer E2E (stubbed): ignores un-ignored appids, dedupe-skips already-ignored, respects paused
-    │   ├── _store-vocab.js           # The job-type vocabulary of src/curator/store.js, for the stub stores the unit specs hand the drainer
-    │   ├── drain-live.spec.js        # LIVE drain, no stubs: the empirical pair the 400-classifier stands on — a real region-locked POST 400s AND appdetails answers success:false
-    │   └── sw-live.spec.js           # Service worker E2E LIVE: loads dist/chromium (the SHIPPING build — every other suite runs a stub SW), drains a 2-appid job with no Steam tab open anywhere, asserts real ignores on the account + no halt + the ilap_sw_sid handoff. Un-ignores in a finally
+    │   ├── _helpers.js                   # interceptIgnoreApi, routeUserdata, queue/log readers
+    │   ├── _store-vocab.js               # store.js's job-type vocabulary for stub stores
+    │   ├── store.unit.spec.js            # Cache, lease, queue RMW, setOwned
+    │   ├── enumerate.unit.spec.js        # Curator parser and enumerator
+    │   ├── enqueue-service.unit.spec.js  # Staging and resolve outcomes
+    │   ├── undo-service.unit.spec.js     # Undo staging
+    │   ├── button-menu.unit.spec.js      # The curator menu's rows
+    │   ├── drainer.unit.spec.js          # Drainer lease, undo, change of reason, library guard, pass gap
+    │   ├── drain.spec.js                 # Drainer E2E (stubbed)
+    │   ├── enqueue.spec.js               # LIVE: the curator-page button
+    │   ├── undo-page.spec.js             # LIVE: the ⟲ button on Steam's ignored products page
+    │   ├── menu-width.spec.js            # LIVE: every menu row fits MENU_W in all 24 languages
+    │   ├── drain-live.spec.js            # LIVE: a region-locked POST 400s and appdetails says success:false
+    │   └── sw-live.spec.js               # LIVE: the shipping SW drains with no Steam tab open
     ├── slow-machine/
-    │   └── slow-machine.spec.js      # `npm run test:slow`, outside `npm test`, Chromium only: the CPU slowed 6 times over CDP, functions checked, nothing timed. The slowdown itself, swipes both ways, the toolbar panel, the widget, 300 capsules at Medium, 30 shots at High, a full ignore log with a 20000-game list waiting. Only the page's main thread is slowed
+    │   └── slow-machine.spec.js  # `npm run test:slow`, Chromium only, CPU slowed 6x
     └── widget/
-        ├── login-lock.spec.js        # Login gate: locked launcher when logged out; stale pre-login page unlocks via live probe on click
-        ├── collapse.spec.js          # Chevron collapse: default-collapsed mount, chevron expand + persistence, cross-tab sync, idle auto-stash, open panel blocks collapse, a dropdown left open is shut on the next open
-        ├── pin.spec.js               # Pin badge: hover-revealed, pressed pin blocks idle stash + survives stale-timestamp mount, cross-tab unpin sync
-        ├── master-off.spec.js        # Master gate: ilap_master_enabled=false leaves chevron/launcher/panel usable (re-enable from panel toggle) but the pin goes inert (.disabled), revived live on re-enable
-        ├── scrollbars.spec.js        # No scrollbar flashes: every scroll box of the shadow root sampled just after each frame, in every tab, drawer and menu, in every interface language, and at 125 %/150 % display scaling (the `scale` fixture option)
-        ├── reduced-motion.spec.js    # prefers-reduced-motion: nothing in the widget runs longer than a frame in any state (the gold halo and pulses too); on Steam's page our elements stop and Steam's own keep their motion
-        ├── forged-input.spec.js      # The open-shadow-root trade, asserted: clicks fired from PAGE script move nothing (expanded ts, pin, panel), and the same clicks made for real do all three; inside a real droplist pick, a change forged at another select, a value rewritten under the pick, and a nested forged change on the language chip are all refused
-        └── surface-mode.spec.js      # popup mode parks widget to ghost-chevron beacon (escape-hatch tooltip, inert click), live park/restore, Ctrl+Alt+Shift+I unpark (works even while disabled), panel settings toggle switches to popup even with curator jobs queued (invariant removed)
+        ├── login-lock.spec.js      # Locked launcher when signed out
+        ├── collapse.spec.js        # Chevron collapse, idle auto-stash
+        ├── pin.spec.js             # Pin badge
+        ├── first-open.spec.js      # The first open never shows bare markup
+        ├── keyboard.spec.js        # The widget's buttons by keyboard
+        ├── queue-window.spec.js    # The queue window in the widget
+        ├── master-off.spec.js      # Master off keeps the panel usable
+        ├── scrollbars.spec.js      # No scrollbar flashes, every language and scaling
+        ├── reduced-motion.spec.js  # prefers-reduced-motion
+        ├── forged-input.spec.js    # Page-script clicks move nothing
+        └── surface-mode.spec.js    # Popup mode parks the widget, the escape hotkey unparks
 ```
 
-## Script Load Order (manifest content_scripts)
+## Cross-file contracts
 
-Both manifests match `https://store.steampowered.com/*` and exclude `https://store.steampowered.com/marketingmessages/*`. The Steam client opens that path as its special-offers window, which contains only promo posters, and the widget used to show up there.
+- **One definition per shared rule.** `settings-schema.js` is the only place a settings key or default is spelled. A stored switch becomes a real boolean at the reader that fetches it (`ConfigReader._updateInternal`, `master-switch.js`, the popup's `_applyValues`), with no hand-rolled `!== false`. `stats.js` defines the Last-Ignored record for both worlds that write it (`utils.js` StatsManager and `background.js`). `steam-net.js` has the Steam reads for the content script and the SW.
+- **Per-world on purpose.** The ignore/unignore POST and the `chrome.storage` plumbing are duplicated in each world (see the headers of `steam-net.js` and `curator/store.js`). The popup never fetches Steam.
+- **One write chain per record.** Storage read-modify-writes (stats, queue, gate, ignore log, DQ registry) run on a chain from `ILAP.serialChain()` in `escape.js`. All writers of one record share one chain in a world (the three stats writers in `utils.js`, likewise in `background.js`). A second chain would lose steps where the writers overlap. Across contexts there is no CAS.
+- **Login is not the sessionid cookie.** Steam gives anonymous visitors a `sessionid` too. Every ignore-side gate asks `SteamAuth.hasLiveSession` (store header when signed in, else the cached `/account/` probe). `gate.js` asks `stopVerdict` outside its claim chain because it can cost a round trip, and tells 'offline' apart from 'no-session'.
+- **Userdata lags a POST by ~15 s** (`SteamNet.USERDATA_LAG_MS`). The drainer and `ignored-total.js` wait it out. A userdata read with no ignores, wishlist or library while the 7-day total snapshot says there are ignores counts as no read (`StatsLogic.looksAnonymous` / `contradictsTotal`). A signed-out read must never become a total of 0.
+- **A 400 on the ignore POST is a per-appid region lock** (`classifyRefusal`, checked against appdetails `success:false`). The drainer skips it in one attempt, and in the SW before the halt counter sees it.
+- **SW drain (Chromium only).** `sw-handoff.js` caches `ilap_sw_sid` from every store page, writing only on change so the worker is not woken for nothing. `background.js` refuses gate waits over 20 s (the worker would die mid-sleep) and resumes from the `ilap_sw_drain` alarm (≥60 s). Two consecutive failed POSTs set `ilap_sw_halt` before `MAX_FAILS` can burn an appid. Any store-page visit re-arms. Only a master-off stop parks the alarm, since that is the only stop whose cure is a storage write the worker hears.
+- **Firefox drains from the content script.** Its background is `news.js`, `news-badge.js`, `migrate.js`. `build.js` `PLATFORM_EXCLUDES.firefox` drops `src/background.js` and `src/sw-handoff.js` from the package and from Firefox's content scripts. `migrate.js` reaps a stale `ilap_sw_sid` / `ilap_sw_halt` where `chrome.alarms` is absent.
+- **Review shades are sets.** `steam-palette.js` lists each band's current shade first and older ones behind it, so a rollback still classifies. Live guards and the canary accept only the current shade. A drifted private copy once made Keep High Score ignore nothing for a release.
+- **SSA 4.C.** DQ Start, every DQ advance and EQ auto-advance refuse unless `SaleReward.check()` says 'allowed'.
+- **Popup storage reads are by name.** Never `chrome.storage.local.get(null)`, because the ignore log and curator cache are most of storage. `load-order.unit.spec.js` enforces it.
+- **Styles have one owner.** `styles/styles.css` has only the Manual Ignore page marks. The DQ panel styles itself from `discovery-queue/ui.js` (a second copy in styles.css once drifted), the curator button from `curator/button-style.js`.
+
+## Script Load Order
+
+### Content scripts (`platform/chromium/manifest.json`)
+
+`build.js` (`manifestFor`) writes this list into the Firefox manifest less `PLATFORM_EXCLUDES.firefox`, so a new script is added in one place. Both match `https://store.steampowered.com/*` and exclude `https://store.steampowered.com/marketingmessages/*` (the Steam client's special-offers window, where the widget used to appear). `tests/cross-cutting/load-order.unit.spec.js` checks that every provider loads before the first module that reads it at load time. A module that reads another only inside a function after boot does not constrain the order. Notes give the reason a file sits where it does.
 
 ```
-1.  src/escape.js                → window.ILAP.Sanitizer (shared escapeHTML + sanitizeName; loaded FIRST, before utils.js; also first in popup.html and in the SW's importScripts)
-1a. src/presets.js               → window.ILAP.loadPresets / aiGames / aiKinds (the built-in lists; also in popup.html after escape.js)
-1b. src/ai-disclosure.js         → window.ILAP.AiDisclosure (word rules, fromPage, counts; early because Manual Ignore's App may boot before the rest of the list has run and reads it at construction)
-2.  src/settings-schema.js       → window.ILAP.Settings (settings keys, defaults, normalizers; before every module that reads a setting at load time; also in popup.html and the SW's importScripts)
-3.  src/queue-common/steam-palette.js → window.ILAP.SteamPalette (Steam's review-score palette as ONE table for both classifiers; bands are sets — current shade first, previous ones behind it. Before discovery-queue/logic.js and explore-queue/utils.js, which both read it at load time)
-4.  src/stats.js                 → window.ILAP.StatsLogic (Last-Ignored record shape: key names, 20-entry cap, increment/pushHistory/nextState, plus countState/uncountState — the count-only halves a drained curator ignore and a confirmed rollback write, since neither has a name and both come in job-sized batches; before utils.js, and in the SW's importScripts — the two worlds that WRITE the record. also in popup.html, for the key names)
-5.  src/steam-net.js             → window.ILAP.SteamNet (shared Steam network reads; before utils.js, which re-exports them; also in the SW's importScripts — NOT in popup.html, which never fetches Steam)
-6.  src/utils.js                 → window.ILAP global + shared services
-7.  src/game-name.js             → window.ILAP.getGameName / resolveGameName (after utils.js and steam-net.js)
-8.  src/master-switch.js         → window.ILAP.MasterSwitch (global master read + live follow; before discovery-queue/main.js and curator/main.js)
-9.  src/gate.js                  → window.ILAP.IgnoreGate (aggregate ignore-rate governor; its default session seam reads getSessionID + SteamAuth.hasLiveSession from utils.js, hence the order. The SW loads no utils.js and injects its own seam via IgnoreGate.configure())
-9a. src/steam-activity.js      → no export: reports page activity and Steam's own ignore POSTs to IgnoreGate while the master switch is on (needs IgnoreGate from gate.js, OwnIgnorePosts from utils.js, MasterSwitch from master-switch.js). Content script only
-9a. src/creators.js             → window.ILAP.Creators (after gate.js and steam-net.js, whose paceRead and fetchWithTimeout its store-tab reads call; before ignored-total.js, which syncs it, and before drainer.js, whose tab host hands it over as deps.creators)
-9b. src/ignored-total.js         → re-reads Steam's ignore-list size into ilap_ignored_total when stale (needs SteamAuth, fetchIgnoredAppsStrict and recordIgnoredTotal from utils.js, IgnoreGate.lastSlotAt from gate.js, Settings from settings-schema.js)
-10. src/ignore-log.js            → window.ILAP.IgnoreLog (undo data source: timestamped ignore log; before every module that ignores)
-11. src/surface.js               → window.ILAP.Surface (surface-mode helper: mode key, Steam-client UA detect, escape-hotkey)
-12. src/i18n.js                  → window.ILAP.t / window.ILAP.i18n (popup + on-page UI strings)
-13. src/toast.js                 → window.ILAP.showToast (shared bottom-right push card: curator button + Manual Ignore)
-13a. src/queue-common/sale-reward.js → window.ILAP.SaleReward (is the sale's Discovery Queue reward earned? Gates every advance a queue automator makes on its own)
-13b. src/queue-common/automation-notice.js → window.ILAP.AutomationNotice (the one-time SSA 4.C notice before a queue automator's first run; needs i18n.js + escape.js)
-14. src/curator/lease.js         → window.ILAP.Curator.Lease (per-job lease lock; before store.js)
-15. src/curator/store.js         → window.ILAP.Curator.Store (queue + drain progress + pulses; before manual-ignore/, whose adapters it backs)
-15a. src/curator/done-marks.js   → window.ILAP.Curator.DoneMarks (finished lists and bundles; after store.js, whose QUEUE_KEY and PRESET_ID_PREFIX it reads)
-16. src/sw-handoff.js            → caches ilap_sw_sid / clears ilap_sw_halt for the SW drainer (needs getSessionID from utils.js and the key names from store.js). CHROMIUM ONLY: the Firefox list skips this one entry and is otherwise identical — the pair is guarded by tests/cross-cutting/load-order.unit.spec.js (FIREFOX_OMITS)
-17. src/manual-ignore/config.js  → window.ILAP.ManualIgnore.ConfigService
-17a. src/manual-ignore/containers.js → window.ILAP.ManualIgnore.BADGE_CLASSES / ContainerStrategyProvider / ContextScanner
-17b. src/manual-ignore/gestures.js → window.ILAP.ManualIgnore.SwipeGestureDetector / ZigzagTracker / EventParser
-17c. src/manual-ignore/mark-dom.js → window.ILAP.ManualIgnore.MarkDom (read at load by ai-marks.js and ui.js)
-17d. src/manual-ignore/ai-marks.js → window.ILAP.ManualIgnore.AiMarks / aiFlagWords (built by main.js App)
-18. src/manual-ignore/ui.js       → window.ILAP.ManualIgnore.DuplicateDetector / BadgeRenderer / SteamFlagTint / FloatTip (built by main.js App)
-18a. src/manual-ignore/bundle.js → window.ILAP.ManualIgnore.BundleRequests / fetchBundle / BUNDLE_CONFIRM_MS / storeCountry (read by main.js at construction)
-18b. src/manual-ignore/creators-ui.js → window.ILAP.ManualIgnore.CreatorControl (after gestures.js, whose creatorPath and CREATOR_LINK it takes at construction; read by main.js)
-18b. src/manual-ignore/marks.js  → window.ILAP.ManualIgnore.BadgeMarks / TintMarks / BundleMarks (built by main.js App)
-18c. src/manual-ignore/shot.js   → window.ILAP.ManualIgnore.ShotAnimator (read by ai-browse.js wireAiBrowsing)
-18d. src/manual-ignore/ai-browse.js → window.ILAP.ManualIgnore.AiBrowse / wireAiBrowsing (called by main.js at construction)
-18e. src/manual-ignore/ai-page.js → window.ILAP.ManualIgnore.AiPageNote / aiNotePlace / aiNoteHeader / aiNoteFit (built by main.js App on a game page)
-18f. src/manual-ignore/ignore-manager.js → window.ILAP.ManualIgnore.IgnoreManager (built by main.js App)
-19. src/manual-ignore/main.js
-20. src/discovery-queue/ui.js
-21. src/discovery-queue/registry.js → window.ILAP.Discovery.Registry (concurrent-DQ cap lease)
-22. src/discovery-queue/logic.js → window.ILAP.Discovery.*
-23. src/discovery-queue/main.js
-24. src/explore-queue/utils.js   → window.ILAP.Explore.*
-25. src/explore-queue/ui.js
-26. src/explore-queue/automator.js
-27. src/explore-queue/main.js
-28. ui/icons.js                  → window.ILAP_Icons (shared SVG glyphs; before src/curator/main.js and the ui/popup_* files)
-29. src/curator/filters.js       → window.ILAP_Filters (shared filter vocabulary + curatorIdFromPath; self-contained, also in popup.html)
-30. src/curator/enumerate.js     → window.ILAP.Curator.Enumerator (parser + paged ajax client)
-30a. src/curator/cache.js         → window.ILAP.Curator.Cache (handed to EnqueueService by main.js)
-31. src/curator/enqueue-service.js → window.ILAP.Curator.EnqueueService (injectable stage/resolve; built by main.js)
-31a. src/curator/button-style.js  → window.ILAP.Curator.ButtonStyle (read at load by main.js)
-31b. src/curator/menu.js          → window.ILAP.Curator.createButtonMenu (called at load by main.js)
-32. src/curator/main.js          → curator-page "Add to ignore queue" button (Phase 2; thin UI over EnqueueService; NOT surface-gated — the old popup-mode lock died with the SW drain; soft re-stage warning row when this curator's ignores were undone <48 h ago)
-33. src/curator/drainer.js       → window.ILAP.Curator.CuratorQueueDrainer (asks the gate's stopVerdict before opening a pass, then reserves a slot before every POST; drains undo jobs via remove=1)
-33a. src/curator/drainer-host.js  → builds the tab's drainer, window.ILAP.Curator.drainer, and what wakes it (needs utils.js, gate.js, ignore-log.js, creators.js; the SW builds its own)
-34. src/undo-service.js          → window.ILAP.UndoService (undo-job staging; needs Store + IgnoreLog)
-35. ui/popup_markup.js           → window.ILAP_PopupMarkup
-36. ui/popup_settings.js         → window.ILAP_Settings
-37. ui/popup_tabs.js             → window.ILAP_Tabs (tab line + its panel)
-38. ui/popup_presets.js          → window.ILAP_Presets (built-in lists drawer; before popup_queue.js, which names list jobs through it)
-38a. ui/popup_ai.js              → window.ILAP_AiTab (AI tab pane)
-38b. ui/popup_queue_rows.js       → window.ILAP_QueueRows (a job's strip; built by popup_main.js, handed to the queue)
-39. ui/popup_queue.js            → window.ILAP_Queue (queue tab)
-40. ui/popup_undo.js             → window.ILAP_Undo (undo button + droplist)
-40a. ui/popup_history.js         → window.ILAP_History (Recent history box and list)
-41. ui/popup_main.js             → window.ILAP_Popup.init
-42. src/widget/main.js           → on-page shadow-DOM widget host (parks to a ghost-chevron beacon in popup surface mode)
-42a. src/manual-ignore/list-frame.js → window.ILAP.ManualIgnore.ListFrame / listReason / listsCovering / concernsFrame and boots itself on a game page: the red IGNORED frame of a game a list ignored. Last, because it builds explore-queue/ui.js's ActionUI and reads ui/popup_presets.js's list names
-43. styles/styles.css            → Manual-Ignore page marks only: the IGNORED badge, its tooltip and the badge variants. The Discovery Queue panel styles itself from src/discovery-queue/ui.js (one owner — this file used to have a second, diverging copy of the same selectors)
+ 1. src/escape.js                       first in all three worlds
+ 2. src/presets.js
+ 3. src/ai-disclosure.js                early, because Manual Ignore's App may boot before the rest of the list runs and reads it at construction
+ 4. src/settings-schema.js              before every module that reads a setting at load time
+ 5. src/news.js
+ 6. src/tag-catalog.js
+ 7. src/page-tags.js
+ 8. src/queue-common/steam-palette.js   before discovery-queue/logic.js and explore-queue/utils.js, which read it at load
+ 9. src/stats.js                        before utils.js
+10. src/steam-net.js                    before utils.js, which re-exports its reads
+11. src/utils.js                        ILAP facade services, SteamAuth, OwnIgnorePosts
+12. src/game-name.js                    after utils.js and steam-net.js
+13. src/master-switch.js                before discovery-queue/main.js and curator/main.js
+14. src/gate.js                         its default session seam reads getSessionID + SteamAuth from utils.js (the SW injects its own via IgnoreGate.configure())
+15. src/creators.js                     after gate.js (paceRead), before ignored-total.js and drainer-host.js
+16. src/steam-activity.js               needs IgnoreGate, OwnIgnorePosts, MasterSwitch
+17. src/ignored-total.js                needs SteamAuth, IgnoreGate.lastSlotAt, Settings
+18. src/ignore-log.js                   before every module that ignores
+19. src/surface.js
+20. src/i18n.js
+21. src/toast.js
+22. src/queue-common/sale-reward.js
+23. src/queue-common/automation-notice.js   needs i18n.js + escape.js
+24. src/curator/lease.js                before store.js
+25. src/curator/store.js                before manual-ignore/, whose adapters it backs
+26. src/curator/picks.js
+27. src/dlc.js                          after store.js (followerItem, enqueueFollowers, stageDlc)
+28. src/curator/done-marks.js           after store.js (QUEUE_KEY, PRESET_ID_PREFIX)
+29. src/preset-run.js                   after done-marks.js and presets.js
+30. src/ai-max.js                       after preset-run.js
+31. src/sw-handoff.js                   CHROMIUM ONLY (FIREFOX_OMITS). Needs getSessionID and store.js's key names
+32. src/manual-ignore/config.js
+33. src/manual-ignore/containers.js
+34. src/manual-ignore/gestures.js
+35. src/manual-ignore/mark-dom.js       read at load by ai-marks.js and ui.js
+36. src/manual-ignore/ai-marks.js
+37. src/manual-ignore/ui.js
+38. src/manual-ignore/bundle.js
+39. src/manual-ignore/creators-ui.js    after gestures.js (creatorPath, CREATOR_LINK)
+40. src/manual-ignore/marks.js
+41. src/manual-ignore/shot.js
+42. src/manual-ignore/ai-browse.js
+43. src/manual-ignore/tag-games.js
+44. src/manual-ignore/ai-page.js
+45. src/manual-ignore/ignore-manager.js
+46. src/manual-ignore/main.js          builds App from everything above
+47. src/discovery-queue/ui.js           before logic.js. Neither reads the other at load, main.js wires both
+48. src/discovery-queue/registry.js
+49. src/discovery-queue/logic.js
+50. src/discovery-queue/main.js
+51. src/explore-queue/utils.js
+52. src/explore-queue/ui.js
+53. src/explore-queue/automator.js
+54. src/explore-queue/main.js
+55. ui/icons.js                         before curator/main.js and ui/popup_*
+56. src/curator/filters.js
+57. src/curator/enumerate.js
+58. src/curator/cache.js
+59. src/curator/enqueue-service.js
+60. src/curator/button-style.js         read at load by curator/main.js
+61. src/curator/menu.js                 called at load by curator/main.js
+62. src/curator/main.js
+63. src/manual-ignore/pack-button.js    after curator/main.js (Store, DoneMarks, ButtonStyle, createButtonMenu, Picks, fetchBundle, Dlc)
+64. src/curator/drainer.js
+65. src/curator/drainer-host.js         needs utils.js, gate.js, ignore-log.js, creators.js
+66. src/undo-service.js                 needs Store + IgnoreLog
+67. ui/popup_markup.js
+68. ui/popup_settings.js
+69. ui/popup_tabs.js
+70. ui/popup_news.js
+71. ui/popup_presets.js                 before popup_queue.js, which names list jobs through it
+72. ui/popup_ai.js
+73. ui/popup_tags.js
+74. ui/popup_queue_rows.js
+75. ui/popup_queue.js
+76. ui/popup_undo.js
+77. ui/popup_history.js
+78. ui/icon-spin.js
+79. ui/snow.js
+80. ui/popup_main.js
+81. src/widget/main.js
+82. src/manual-ignore/list-frame.js     builds explore-queue/ui.js's ActionUI and reads popup_presets.js's list names
+83. src/undo-page.js                    last, because it cuts popup_markup.js's undo nodes and runs popup_undo.js's ILAP_Undo
+    css: styles/styles.css
 ```
 
-> The Discovery Queue `ui.js` loads before `logic.js`; this works because the classes are only referenced after the window `load` event.
+### Popup (`ui/popup.html`)
+
+`escape.js`, `presets.js`, `settings-schema.js`, `news.js`, `tag-catalog.js`, `stats.js` (key names only, writes nothing), `surface.js`, `i18n.js`, `ignore-log.js`, `curator/filters.js`, `curator/lease.js`, `curator/store.js`, `curator/picks.js`, `dlc.js`, `curator/done-marks.js`, `preset-run.js`, `ai-max.js`, `creators.js`, `undo-service.js`, then `icons.js`, the `popup_*` files, `icon-spin.js` and `snow.js` in the content-script order above. No `steam-net.js`, since the popup never fetches Steam.
+
+### Chromium service worker (`src/background.js` `importScripts`)
+
+`escape.js`, `settings-schema.js`, `stats.js`, `steam-net.js`, `news.js`, `news-badge.js`, `migrate.js`, `gate.js`, `ignore-log.js`, `curator/lease.js`, `curator/store.js`, `dlc.js`, `curator/done-marks.js`, `curator/drainer.js`, `presets.js`, `preset-run.js`, `ai-max.js`. It shims `window` to `self` first and loads no `utils.js`, so it brings its own sessionid, ignore POST, stats writes and gate seam.
+
+### Firefox background
+
+`src/news.js`, `src/news-badge.js`, `src/migrate.js` (event page, no drain).

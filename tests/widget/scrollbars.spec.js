@@ -101,26 +101,26 @@ function mainStates() {
         expect(await scrolling(page)).toEqual([]);
     });
 
-    test('no scrollbar in any tab, nor on the way between them', async ({ page }) => {
+    test('no scrollbar in the AI tab or on the settings screen, nor on the way between them', async ({ page }) => {
         await openWidget(page);
         await page.locator('.ilap-launcher').click();
         await expect(page.locator('.ilap-panel')).toHaveClass(/open/);
-        for (const tab of ['ai', 'lang', 'settings']) {
-            const seen = await scrollingWhile(page, () => page.locator('#tab-' + tab).click());
-            expect(seen, `no scrollbar while the ${tab} tab opens`).toEqual([]);
-            expect(await scrolling(page), tab).toEqual([]);
+        for (const sel of ['#tab-ai', '#settings-btn', '#set-tab-lang', '#set-tab-gen', '#settings-back']) {
+            const seen = await scrollingWhile(page, () => page.locator(sel).click());
+            expect(seen, `no scrollbar on the way after ${sel}`).toEqual([]);
+            expect(await scrolling(page), sel).toEqual([]);
         }
-        const seen = await scrollingWhile(page, () => page.locator('#tab-settings').click());
+        const seen = await scrollingWhile(page, () => page.locator('#tab-ai').click());
         expect(seen, 'no scrollbar while the tab folds').toEqual([]);
     });
 
-    test('no scrollbar with the lists drawer out, its year list open, or a tab open beside it', async ({ page }) => {
+    test('no scrollbar with the lists drawer out, its AI folder open, or a tab open beside it', async ({ page }) => {
         await openWidget(page);
         await page.locator('.ilap-launcher').click();
         await expect(page.locator('.ilap-panel')).toHaveClass(/open/);
 
         // The lists' block never rises over the panel's top (its header).
-        // Eight lists outgrow the 277 px panel, so its foot goes down under
+        // The AI folder open outgrows the 277 px panel, so its foot goes down under
         // the line and the lists show whole, with no scroll of their own.
         let seen = await scrollingWhile(page, () => page.locator('#lists-btn').click());
         expect(seen, 'no scrollbar while the drawer slides out').toEqual([]);
@@ -128,12 +128,12 @@ function mainStates() {
         await expect(page.locator('#lists-drawer')).not.toHaveClass(/sliding/);
         expect(await scrolling(page)).toEqual([]);
 
-        seen = await scrollingWhile(page, () => page.locator('#ai-pane .ai-year').click());
-        expect(seen, 'no scrollbar while the year list opens').toEqual([]);
+        seen = await scrollingWhile(page, () => page.locator('#ai-pane .folder-row').click());
+        expect(seen, 'no scrollbar while the AI folder opens').toEqual([]);
         expect(await scrolling(page)).toEqual([]);
 
-        seen = await scrollingWhile(page, () => page.locator('#tab-settings').click());
-        expect(seen, 'no scrollbar while the settings open beside the drawer').toEqual([]);
+        seen = await scrollingWhile(page, () => page.locator('#settings-btn').click());
+        expect(seen, 'no scrollbar while the settings slide in over the drawer').toEqual([]);
         expect(await scrolling(page)).toEqual([]);
     });
 
@@ -174,8 +174,13 @@ function mainStates() {
             seen = await scrollingWhile(page, () => dot.hover());
             expect(seen, 'no scrollbar under a dot\'s tip').toEqual([]);
         }
-        seen = await scrollingWhile(page, () => dots.last().click());
+        // A folder's dot folds away as the folder shuts after it was open.
+        const drm = page.locator('#lists-drawer .folder[data-folder="drm"]');
+        await drm.locator(':scope > .folder-row').click();
+        await expect(drm.locator(':scope > .fold')).toHaveClass(/open-done/);
+        seen = await scrollingWhile(page, () => drm.locator(':scope > .folder-row').click());
         expect(seen, 'no scrollbar while a dot folds away').toEqual([]);
+        await expect(drm.locator(':scope > .folder-row .list-dot')).toHaveCount(0);
         expect(await scrolling(page)).toEqual([]);
     });
 }
@@ -215,6 +220,43 @@ test.describe('on-page widget — no scrollbars', () => {
         expect(panelOnly(seen), 'no scrollbar while the undo menu shuts').toEqual([]);
     });
 
+    test('no scrollbar while text typed in the Tags search opens its suggestions, nor when they shut', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_tag_level: 1 });
+        await openWidget(page);
+        await page.locator('.ilap-launcher').click();
+        await expect(page.locator('.ilap-panel')).toHaveClass(/open/);
+        await page.locator('#tab-tags').click();
+        const search = page.locator('#tags-search');
+        await expect(search).toBeVisible();
+        let seen = await scrollingWhile(page, () => search.fill('a'));
+        expect(seen, 'no scrollbar while the suggestions open').toEqual([]);
+        await expect(page.locator('#tags-suggest')).toBeVisible();
+        expect(await scrolling(page), 'the suggestions open').toEqual([]);
+        seen = await scrollingWhile(page, () => search.fill('ro'));
+        expect(seen, 'no scrollbar while the list shortens').toEqual([]);
+        seen = await scrollingWhile(page, () => page.keyboard.press('Escape'));
+        expect(seen, 'no scrollbar while the suggestions shut').toEqual([]);
+    });
+
+    test('the Tags tab never scrolls, with five of the widest tags or while they come and go', async ({ page, context }) => {
+        // The five widest English names (popup-height.spec.js measures every language).
+        const WIDEST = [8253, 14906, 4486, 1100689, 17770];
+        await setExtensionStorage(context, { ilap_tag_level: 1, ilap_tag_ids: WIDEST.slice(0, 2) });
+        await openWidget(page);
+        await page.locator('.ilap-launcher').click();
+        await expect(page.locator('.ilap-panel')).toHaveClass(/open/);
+        let seen = await scrollingWhile(page, () => page.locator('#tab-tags').click());
+        expect(seen, 'no scrollbar while the tab opens on two tags').toEqual([]);
+        await expect(page.locator('#tags-tab-pane .tags-picked > li')).toHaveCount(2);
+        expect(await scrolling(page), 'two tags').toEqual([]);
+        seen = await scrollingWhile(page, () => setExtensionStorage(context, { ilap_tag_ids: WIDEST }));
+        expect(seen, 'no scrollbar while three tags come').toEqual([]);
+        await expect(page.locator('#tags-tab-pane .tags-picked > li')).toHaveCount(5);
+        expect(await scrolling(page), 'five tags').toEqual([]);
+        seen = await scrollingWhile(page, () => page.locator('#tags-tab-pane .tags-chip-x').first().click());
+        expect(seen, 'no scrollbar while a chip goes').toEqual([]);
+    });
+
     test('no scrollbar in any tab or in the lists, in any language, nor while it switches', async ({ context, page }) => {
         test.setTimeout(300 * 1000);   // every language, four panes each
         await openWidget(page);
@@ -228,12 +270,20 @@ test.describe('on-page widget — no scrollbars', () => {
                 expect(await scrolling(page), `${where} in ${code}`).toEqual([]);
             }
         };
-        for (const tab of ['ai', 'lang', 'settings']) {
-            await page.locator('#tab-' + tab).click();
-            await expect.poll(() => page.locator('#tab-panel').evaluate(el => el.classList.contains('moving'))).toBe(false);
-            await walk(`the ${tab} tab`);
-        }
-        await page.locator('#tab-settings').click();
+        await page.locator('#tab-ai').click();
+        await expect.poll(() => page.locator('#tab-panel').evaluate(el => el.classList.contains('moving'))).toBe(false);
+        await walk('the AI tab');
+        await page.locator('#tab-tags').click();
+        await expect.poll(() => page.locator('#tab-panel').evaluate(el => el.classList.contains('moving'))).toBe(false);
+        await walk('the Tags tab');
+        await page.locator('#settings-btn').click();
+        await expect(page.locator('#popup-root')).toHaveClass(/\bset-in\b/);
+        await walk('the settings');
+        await page.locator('#set-tab-lang').click();
+        await walk('the language page');
+        await page.locator('#settings-back').click();
+        await expect(page.locator('#settings-layer')).toBeHidden();
+        await page.locator('#tab-tags').click();
         await page.locator('#lists-btn').click();
         await expect(page.locator('#lists-drawer')).toHaveClass(/open/);
         await expect(page.locator('#lists-drawer')).not.toHaveClass(/sliding/);
@@ -254,12 +304,18 @@ test.describe('on-page widget — no scrollbars', () => {
             const s = getComputedStyle(el);
             return [s.borderTopColor, s.borderRightStyle];
         })).toEqual(['rgb(69, 161, 250)', 'solid']);
-        // With no tab open its rows outgrow the panel. The block's top is
-        // the panel's top and its foot goes on under the panel's foot.
-        const block = await inner.boundingBox();
+        // The folders shut, the block is under the panel's top.
         const panel = await page.locator('.ilap-panel #popup-root').boundingBox();
+        const shut = await inner.boundingBox();
+        expect(Math.abs(shut.x + shut.width - panel.x)).toBeLessThan(1);
+        expect(shut.y).toBeGreaterThanOrEqual(panel.y - 0.5);
+        // The AI folder open and no tab open, its rows outgrow the panel. The
+        // block's top is the panel's top and its foot goes on under the panel's foot.
+        await page.locator('#ai-pane .folder-row').click();
+        await expect(page.locator('#ai-pane .fold')).toHaveClass(/open-done/);
+        await expect.poll(async () => Math.abs((await inner.boundingBox()).y - panel.y)).toBeLessThan(1);
+        const block = await inner.boundingBox();
         expect(Math.abs(block.x + block.width - panel.x)).toBeLessThan(1);
-        expect(Math.abs(block.y - panel.y)).toBeLessThan(1);
         expect(block.y + block.height).toBeGreaterThan(panel.y + panel.height);
     });
 
@@ -272,16 +328,16 @@ test.describe('on-page widget — no scrollbars', () => {
         const height = () => page.locator('#lists-drawer .drawer-inner').evaluate(el => el.getBoundingClientRect().height);
         const start = await height();
         for (let i = 0; i < 2; i++) {
-            await page.locator('#tab-settings').click();
+            await page.locator('#tab-ai').click();
             await expect.poll(() => page.locator('#tab-panel').evaluate(el => el.classList.contains('moving'))).toBe(false);
             expect(Math.abs(await height() - start)).toBeLessThan(0.5);
-            await page.locator('#tab-settings').click();
+            await page.locator('#tab-ai').click();
             await expect.poll(() => page.locator('#tab-panel').evaluate(el => el.getBoundingClientRect().height)).toBe(0);
             expect(Math.abs(await height() - start)).toBeLessThan(0.5);
         }
     });
 
-    test('the lists\' block runs from the panel\'s top down under the line with no scroll, also with Already Played off', async ({ context, page }) => {
+    test('the lists\' block with the AI folder open runs from the panel\'s top down under the line with no scroll, also with Already Played off', async ({ context, page }) => {
         for (const off of [false, true]) {
             if (off) await setExtensionStorage(context, { ilap_platform_key: 'off' });
             await openWidget(page);
@@ -290,14 +346,18 @@ test.describe('on-page widget — no scrollbars', () => {
             await page.locator('#lists-btn').click();
             await expect(page.locator('#lists-drawer')).toHaveClass(/open/);
             await expect(page.locator('#lists-drawer')).not.toHaveClass(/sliding/);
+            // The second open finds the AI folder as the first left it (ilap_lists_folder).
+            if (!off) await page.locator('#ai-pane .folder-row').click();
+            await expect(page.locator('#ai-pane .fold')).toHaveClass(/open-done/);
             const inner = page.locator('#lists-drawer .drawer-inner');
-            const block = await inner.boundingBox();
             const panel = await page.locator('.ilap-panel #popup-root').boundingBox();
+            await expect.poll(async () => Math.abs((await inner.boundingBox()).y - panel.y)).toBeLessThan(1);
+            const block = await inner.boundingBox();
             const state = `Already Played ${off ? 'off' : 'on'}`;
             expect(Math.abs(block.y - panel.y), `top on the panel's (${state})`).toBeLessThan(1);
             expect(block.y + block.height, `foot under the panel's (${state})`).toBeGreaterThan(panel.y + panel.height);
             // Every list shows with no scroll.
-            await expect(page.locator('#lists-drawer').getByText('Known bad games', { exact: true })).toBeInViewport();
+            await expect(page.locator('#lists-drawer .more-row')).toBeInViewport();
             expect(await scrolling(page)).toEqual([]);
         }
     });

@@ -20,11 +20,9 @@ const ALL = new Set(Object.values(DATA.ai).flat().map(Number));
 const TRANSLATION = DATA.aikeep.translation.map(Number);
 const INGAME = DATA.aikeep.ingame.map(Number);
 const KEPT = new Set(TRANSLATION.concat(INGAME));
-const MANUAL = (DATA.aimanual || []).map(Number);
 const REMOVED = (DATA.airemoved || []).map(Number);
-const PLAIN_AI = [...ALL].filter(a => !KEPT.has(a) && !MANUAL.includes(a) && !REMOVED.includes(a)).map(String);
+const PLAIN_AI = [...ALL].filter(a => !KEPT.has(a) && !REMOVED.includes(a)).map(String);
 const TR = TRANSLATION.filter(a => ALL.has(a) && !INGAME.includes(a) && !REMOVED.includes(a)).map(String);
-const BY_HAND = MANUAL.filter(a => ALL.has(a)).map(String);
 const OFF = REMOVED.filter(a => ALL.has(a) && !KEPT.has(a)).map(String);
 // A game newer than every list, and Portal 2, with no AI at all.
 const NEW = '99999990';
@@ -122,7 +120,7 @@ test.describe('Manual Ignore — the AI note on a game page', () => {
         expect(calls).toEqual([]);
     });
 
-    test('the flag names the AI use the lists know, and a listed game with no disclosure gets the flag alone', async ({ page, context }) => {
+    test('the flag names the AI use the lists know, and a listed game with no disclosure gets the flag alone on its header image, with no button', async ({ page, context }) => {
         const [tr] = TR;
         await serve(context, tr, { ai: 'The game was translated into Japanese with DeepL.' });
         await setExtensionStorage(context, { ilap_ai_level: 1, ilap_lang: 'en' });
@@ -134,40 +132,29 @@ test.describe('Manual Ignore — the AI note on a game page', () => {
         await serve(context, bare, { ai: null });
         await page.goto(url(bare));
         await waitForContentScript(page);
-        await expect(note(page).locator('.ilap-ai-flag')).toHaveText('AI');
-        await expect(note(page).locator('q, .ilap-ai-note-more')).toHaveCount(0);
+        await expect(mini(page).locator('.ilap-ai-flag')).toHaveText('AI');
+        await expect(mini(page).locator('.ilap-ai-fold')).toHaveCount(0);
+        await expect(note(page)).toHaveCount(0);
+        // The fold stored for every game page changes nothing here.
+        await setExtensionStorage(context, { ilap_ai_note_collapsed: true });
+        await expect(mini(page).locator('.ilap-ai-fold')).toHaveCount(0);
+        await setExtensionStorage(context, { ilap_ai_note_collapsed: false });
+        await expect(note(page)).toHaveCount(0);
+        await expect(mini(page).locator('.ilap-ai-flag')).toHaveText('AI');
     });
 
-    test('a game the lists mark by hand gets the plain AI flag and a line of our own saying so, in the panel\'s language', async ({ page, context }) => {
-        const appid = BY_HAND[0];
-        await serve(context, appid, { ai: null });
-        await setExtensionStorage(context, { ilap_ai_level: 1, ilap_lang: 'en' });
-        await page.goto(url(appid));
-        await waitForContentScript(page);
-
-        await expect(note(page).locator('.ilap-ai-flag')).toHaveText('AI');
-        const own = note(page).locator('.ilap-ai-note-own');
-        await expect(own).toHaveText('Steam Ignore Like a Pro marked this game as AI by hand. Its page has no AI Generated Content Disclosure.');
-        await expect(own).toHaveCSS('font-style', 'normal');
-        // No quote and no way down: the page has no block to go to.
-        await expect(note(page).locator('q, .ilap-ai-note-more')).toHaveCount(0);
-
-        await setExtensionStorage(context, { ilap_lang: 'ru' });
-        await expect(own).toHaveText(/^Расширение Steam Ignore Like a Pro отметило эту игру как ИИ вручную\./);
-        await expect(note(page).locator('.ilap-ai-flag')).toHaveText('AI');
-    });
-
-    test('a game whose developer removed its disclosure gets the plain AI flag, and its tooltip says so, folded too, in the panel\'s language', async ({ page, context }) => {
+    test('a game whose developer removed its disclosure gets the plain AI flag on its header image, and its tooltip says so, in the panel\'s language', async ({ page, context }) => {
         const appid = OFF[0];
         await serve(context, appid, { ai: null });
         await setExtensionStorage(context, { ilap_ai_level: 1, ilap_lang: 'en' });
         await page.goto(url(appid));
         await waitForContentScript(page);
 
-        const flag = note(page).locator('.ilap-ai-flag');
+        const flag = mini(page).locator('.ilap-ai-flag');
         await expect(flag).toHaveText('AI');
         await expect(flag).toHaveAttribute('data-ilap-tip', /^This game had an AI Generated Content Disclosure, but its developer removed it\. Added by /);
-        await expect(note(page).locator('q, .ilap-ai-note-own, .ilap-ai-note-more')).toHaveCount(0);
+        await expect(note(page)).toHaveCount(0);
+        await expect(mini(page).locator('.ilap-ai-fold')).toHaveCount(0);
 
         await flag.hover();
         const tip = page.locator('.ilap-tooltip-floating.show');
@@ -177,9 +164,6 @@ test.describe('Manual Ignore — the AI note on a game page', () => {
 
         await setExtensionStorage(context, { ilap_lang: 'ru' });
         await expect(flag).toHaveAttribute('data-ilap-tip', /^У этой игры был раздел «Информация об ИИ-контенте», но разработчик его удалил\. /);
-
-        await note(page).locator('.ilap-ai-fold').click();
-        await expect(mini(page).locator('.ilap-ai-flag')).toHaveAttribute('data-ilap-tip', /но разработчик его удалил\. /);
     });
 
     test('a removed game whose page shows a disclosure again is an ordinary AI game', async ({ page, context }) => {

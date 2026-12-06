@@ -10,14 +10,14 @@
     // under "About this game". The note puts the flag the game's capsules
     // show, the developers' own words and a way down to Steam's block beside
     // the facts at the top of the page. A game counts as on its capsules
-    // (ai-disclosure.js pageVerdict under the AI tab's boxes). A listed game whose
-    // page has no disclosure gets the flag alone, a game the lists mark by
-    // hand (kind 'manual') a line that says so, and a game whose developer
-    // removed the disclosure (kind 'removed') the flag with a tooltip that says
-    // so. Only real input scrolls.
+    // (ai-disclosure.js pageVerdict under the AI tab's boxes). Only real input scrolls.
     // The button after the flag folds the note away, for every game page
     // (ilap_ai_note_collapsed): the flag then sits on the game's header image
     // with a button that brings the note back, and the column is Steam's own.
+    // A listed game whose page has no disclosure has nothing to show in a
+    // note, so it gets that flag on its header image alone, with no button.
+    // A game whose developer removed the disclosure (kind 'removed') has a
+    // tooltip on that flag that says so.
     //
     // deps:
     //   pageAppid       the open /app/<id> page's game
@@ -52,7 +52,7 @@
             }
             this.d = deps;
             this.level = 0;
-            this.keep = { translation: false, ingame: false };
+            this.keep = { translation: false, ingame: false, removed: false };
             this.collapsed = false;
             this.note = null;
             this.mini = null;
@@ -61,7 +61,7 @@
 
         setOptions({ level, keep, collapsed }) {
             this.level = level;
-            this.keep = { translation: keep.translation === true, ingame: keep.ingame === true };
+            this.keep = { translation: keep.translation === true, ingame: keep.ingame === true, removed: keep.removed === true };
             this.collapsed = collapsed === true;
         }
 
@@ -96,9 +96,12 @@
 
         _paint() {
             const v = this._shown;
-            if (this.collapsed) {
+            if (!v.found) {
                 this._hideNote();
-                this._showMini(v);
+                this._showMini(v, false);
+            } else if (this.collapsed) {
+                this._hideNote();
+                this._showMini(v, true);
             } else {
                 this._hideMini();
                 this._showNote(v);
@@ -123,7 +126,12 @@
             this._move(note, true);
         }
 
-        _showMini(v) {
+        // `fold`: with the button that brings the note back.
+        _showMini(v, fold) {
+            if (this.mini && this.mini.isConnected && !!this.mini.querySelector('.ilap-ai-fold') !== fold) {
+                this.mini.remove();
+                this.mini = null;
+            }
             if (this.mini && this.mini.isConnected) {
                 if (this.mini.dataset.kind !== v.kind) this._relabelIn(this.mini, v.kind);
                 return;
@@ -141,7 +149,7 @@
             const mini = document.createElement('div');
             mini.className = 'ilap-ai-mini';
             mini.appendChild(this._flag(v.kind));
-            mini.appendChild(this._foldButton(false));
+            if (fold) mini.appendChild(this._foldButton(false));
             box.appendChild(mini);
             holder.appendChild(box);
             this.mini = box;
@@ -237,8 +245,6 @@
             if (flag) this._label(flag, kind || flag.dataset.kind);
             const b = el.querySelector('.ilap-ai-fold');
             if (b) this._nameButton(b);
-            const own = el.querySelector('.ilap-ai-note-own');
-            if (own) own.textContent = this.d.t('ai_note_manual');
             if (kind) el.dataset.kind = kind;
         }
 
@@ -255,12 +261,6 @@
                 words.className = 'ilap-ai-note-text';
                 words.textContent = found.text;
                 note.appendChild(words);
-            } else if (kind === 'manual') {
-                // Our words, in the quote's place, so the fit counts its lines too.
-                const own = document.createElement('div');
-                own.className = 'ilap-ai-note-text ilap-ai-note-own';
-                own.textContent = this.d.t('ai_note_manual');
-                note.appendChild(own);
             }
             if (found) {
                 const more = document.createElement('button');

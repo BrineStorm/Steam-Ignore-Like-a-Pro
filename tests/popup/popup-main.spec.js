@@ -85,14 +85,11 @@ test.describe('Popup — main view', () => {
         // The panel is built unchecked and collapsed, then handed the stored
         // state — so .no-transition has to cover everything that moves. `*`
         // matches elements only: the switch knob (.slider:before) and the
-        // accordion chevron (summary::after) are pseudo-elements, and without
-        // their own selector they slid/rotated into place on every open. The
-        // settings tab restores open, so its subcategories' chevrons exist.
-        await setExtensionStorage(context, { ilap_popup_tab: 'settings' });
+        // tab marks (.tab::after) are pseudo-elements, and without their own
+        // selector they slid or faded into place on every open.
         const extId = await getExtensionId(context);
         await page.goto(popupUrl(extId));
         await expect(page.locator('#popup-root')).not.toHaveClass(/no-transition/);
-        await page.locator('#mi-section > summary').waitFor();
 
         const frozen = await page.evaluate(() => {
             document.getElementById('popup-root').classList.add('no-transition');
@@ -100,11 +97,11 @@ test.describe('Popup — main view', () => {
                 getComputedStyle(document.querySelector(sel), pseudo).transitionDuration;
             return {
                 knob: dur('#master-toggle + .slider', '::before'),
-                chevron: dur('#mi-section > summary', '::after'),
+                mark: dur('#tab-ai', '::after'),
             };
         });
         expect(frozen.knob).toBe('0s');
-        expect(frozen.chevron).toBe('0s');
+        expect(frozen.mark).toBe('0s');
     });
 
     test("Total Ignored headlines the extension's counter; Steam's list size rides our own tip, in bold", async ({ page, context }) => {
@@ -302,13 +299,13 @@ test.describe('Popup — main view', () => {
     test('The tabs light up on hover, the gear turns and grows, the stack\'s bars drop in', async ({ page, context }) => {
         const extId = await getExtensionId(context);
         await page.goto(popupUrl(extId));
-        const tab = page.locator('#tab-settings');
+        const tab = page.locator('#settings-btn');
         const colour = () => tab.evaluate(el => getComputedStyle(el).color);
         expect(await colour()).toBe('rgb(143, 180, 214)');
         await tab.hover();
         await expect.poll(colour).toBe('rgb(255, 255, 255)');
         // rotate(45deg) scale(1.15): cos 45° × 1.15 ≈ 0.813.
-        await expect.poll(() => page.locator('#tab-settings .gear-ico').evaluate(el => getComputedStyle(el).transform))
+        await expect.poll(() => page.locator('#settings-btn .gear-ico').evaluate(el => getComputedStyle(el).transform))
             .toMatch(/^matrix\(0\.81/);
 
         await page.locator('#queue-btn').click();
@@ -330,13 +327,13 @@ test.describe('Popup — main view', () => {
         await expect(card.locator('.is-ignore .hint-label')).toHaveCSS('color', 'rgb(255, 90, 95)');
         await expect(card.locator('.is-played .hint-label')).toHaveCSS('color', 'rgb(60, 168, 252)');
 
-        // Every pixel row down the middle of the card's 3px left edge, the
+        // Every pixel row down the card's 1px left edge, the
         // top and bottom rows left out (the card's edge may cut them).
         const edge = async () => {
             const box = await card.boundingBox();
             const ys = [];
             for (let y = Math.ceil(box.y) + 1; y < Math.floor(box.y + box.height) - 1; y++) ys.push(y + 0.5);
-            const px = await colours(page, ys.map(y => [box.x + 1.5, y]).concat([[box.x + 4.5, ys[2]]]));
+            const px = await colours(page, ys.map(y => [box.x + 0.5, y]).concat([[box.x + 2.5, ys[2]]]));
             return { ys, px: px.slice(0, -1), inside: px[px.length - 1] };
         };
         const { ys, px, inside } = await edge();
@@ -359,7 +356,7 @@ test.describe('Popup — main view', () => {
         // A short blend of a few rows, and no more: the rest is solid.
         expect(blended).toBeGreaterThanOrEqual(4);
         expect(blended).toBeLessThanOrEqual(9);
-        // The stripe is the edge's 3px, the card's own colour right of it.
+        // The stripe is the edge's 1px, the card's own colour right of it.
         expect(gap(inside, CARD)).toBeLessThanOrEqual(2);
 
         // Already played off: one line, red from top to bottom.

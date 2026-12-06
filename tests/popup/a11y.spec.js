@@ -72,18 +72,24 @@ function lowContrastText() {
         if (el.closest('[disabled], [aria-disabled="true"]')) continue;
         const layers = [];
         let alpha = 1;
+        // Text painted by its own gradient (background-clip: text) is read
+        // at each of the gradient's colours, and its box paints no background.
+        const s = getComputedStyle(el);
+        const clipped = s.webkitBackgroundClip === 'text' || s.backgroundClip === 'text';
         for (let e = el; e; e = e.parentElement) {
             alpha *= +getComputedStyle(e).opacity;
+            if (clipped && e === el) continue;
             const c = parse(getComputedStyle(e).backgroundColor);
             if (c.a > 0 && layers[layers.length - 1] !== 'opaque') { layers.push(c); if (c.a >= 1) layers.push('opaque'); }
         }
         let bg = { r: 255, g: 255, b: 255, a: 1 };
         layers.filter(l => l !== 'opaque').reverse().forEach(l => { bg = over(l, bg); });
-        const s = getComputedStyle(el);
-        const fg = parse(s.color);
-        const text = over({ ...fg, a: fg.a * alpha }, bg);
-        const [hi, lo] = [lum(text), lum(bg)].sort((a, b) => b - a);
-        const ratio = (hi + 0.05) / (lo + 0.05);
+        const inks = clipped ? (s.backgroundImage.match(/rgba?\([^)]+\)/g) || []).map(parse) : [parse(s.color)];
+        const ratio = Math.min(...inks.map(fg => {
+            const text = over({ ...fg, a: fg.a * alpha }, bg);
+            const [hi, lo] = [lum(text), lum(bg)].sort((a, b) => b - a);
+            return (hi + 0.05) / (lo + 0.05);
+        }));
         const size = parseFloat(s.fontSize);
         const large = size >= 24 || (+s.fontWeight >= 700 && size >= 18.66);
         if (ratio < (large ? 3 : 4.5)) out.push(`${el.id || el.className}: "${walker.currentNode.textContent.trim()}" ${ratio.toFixed(2)}`);
@@ -119,28 +125,35 @@ test.describe('Popup — Section 508', () => {
         await expect(page.locator('#ilap-shell')).toHaveAttribute('lang', 'pt-BR');
     });
 
-    test('every control has a name, in every tab and in both drawers', async ({ page, context }) => {
+    test('every control has a name, on both settings pages and in both drawers', async ({ page, context }) => {
         await openPopup(page, context);
         await expect(page.locator('#ilap-header-icon')).toHaveAttribute('alt', '');
         expect(await page.evaluate(unnamedControls)).toEqual([]);
-
-        await page.locator('#tab-settings').click();
-        await expect(page.locator('#settings-placeholder #mi-section')).toBeVisible();
-        await page.evaluate(() => document.querySelectorAll('#settings-placeholder details').forEach(d => { d.open = true; }));
-        expect(await page.evaluate(unnamedControls)).toEqual([]);
-        await expect(page.locator('#default-key')).toHaveAccessibleName('Default Ignore:');
-        await expect(page.locator('#mask-toggle')).toHaveAccessibleName('Blur ignored covers');
         await expect(page.locator('#master-toggle')).toHaveAccessibleName('Steam Ignore Like a Pro');
         await expect(page.locator('#count-link')).toHaveAccessibleName('Total Ignored: 0');
-        await expect(page.locator('#tab-lang')).toHaveAccessibleName('Language');
         await expect(page.locator('#queue-btn')).toHaveAccessibleName('Ignore Tasks Queue');
+        await expect(page.locator('#settings-btn')).toHaveAccessibleName('Settings');
 
-        await page.locator('#tab-lang').click();
+        await page.locator('#settings-btn').click();
+        await expect(page.locator('#popup-root')).toHaveClass(/\bset-in\b/);
+        await expect(page.locator('#settings-placeholder #mi-section')).toBeVisible();
+        expect(await page.evaluate(unnamedControls)).toEqual([]);
+        await expect(page.locator('#default-key')).toHaveAccessibleName('Default Ignore');
+        await expect(page.locator('#mask-toggle')).toHaveAccessibleName('Blur ignored covers');
+        await expect(page.locator('#settings-back')).toHaveAccessibleName('Back');
+        await expect(page.locator('#set-tab-lang')).toHaveAccessibleName('Language');
+
+        await page.locator('#set-tab-lang').click();
         await expect(page.locator('#lang-pane .lang-opt').first()).toBeVisible();
         expect(await page.evaluate(unnamedControls)).toEqual([]);
+        await page.locator('#settings-back').click();
+        await expect(page.locator('#settings-layer')).toBeHidden();
 
         await page.locator('#lists-btn').click();
-        await expect(page.locator('#lists-drawer .list-add').first()).toBeVisible();
+        await expect(page.locator('#lists-drawer .folder-row').first()).toBeVisible();
+        // The AI folder open: its years' + and the "…" row are named too.
+        await page.locator('#ai-pane .folder-row').click();
+        await expect(page.locator('#lists-drawer .more-row')).toBeVisible();
         expect(await page.evaluate(unnamedControls)).toEqual([]);
 
         await setExtensionStorage(context, { ilap_curator_queue: [{
@@ -154,14 +167,23 @@ test.describe('Popup — Section 508', () => {
 
     test('all text meets the contrast minimum', async ({ page, context }) => {
         await openPopup(page, context);
-        // Let the entrance transitions settle before reading colours.
+        // Let the entrance transitions settle before reading colours. The
+        // panel's fade-in runs late on a busy machine.
         await page.waitForTimeout(500);
+        await page.waitForFunction(() => document.getAnimations()
+            .every(a => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity));
         expect(await page.evaluate(lowContrastText)).toEqual([]);
-        for (const tab of ['ai', 'lang', 'settings']) {
-            await page.locator('#tab-' + tab).click();
-            await page.waitForTimeout(500);
-            expect(await page.evaluate(lowContrastText), tab).toEqual([]);
-        }
+        await page.locator('#tab-ai').click();
+        await page.waitForTimeout(500);
+        expect(await page.evaluate(lowContrastText), 'ai').toEqual([]);
+        await page.locator('#settings-btn').click();
+        await page.waitForTimeout(600);
+        expect(await page.evaluate(lowContrastText), 'settings').toEqual([]);
+        await page.locator('#set-tab-lang').click();
+        await page.waitForTimeout(500);
+        expect(await page.evaluate(lowContrastText), 'language').toEqual([]);
+        await page.locator('#settings-back').click();
+        await expect(page.locator('#settings-layer')).toBeHidden();
         await page.locator('#lists-btn').click();
         await page.waitForTimeout(500);
         expect(await page.evaluate(lowContrastText), 'lists drawer').toEqual([]);
@@ -177,8 +199,8 @@ test.describe('Popup — Section 508', () => {
         await tabTo(page, '#master-toggle');
         expect(await ring('#popup-root h3 .slider')).toBe('solid');
 
-        await page.locator('#tab-settings').click();
-        await page.evaluate(() => document.querySelectorAll('#settings-placeholder details').forEach(d => { d.open = true; }));
+        await page.locator('#settings-btn').click();
+        await expect(page.locator('#popup-root')).toHaveClass(/\bset-in\b/);
         await tabTo(page, '#q-mode-toggle');
         expect(await ring('#q-mode-toggle >> xpath=..')).toBe('solid');
         await tabTo(page, '#mask-toggle');
@@ -199,7 +221,7 @@ test.describe('Popup — Section 508', () => {
         await expect(page.locator('#tab-tip')).toHaveClass(/show/);
         await expect(page.locator('#tab-tip')).toHaveText('Built-in ignore lists');
         await page.keyboard.press('Tab');
-        await expect(page.locator('#tab-tip')).toHaveText('AI-generated content filtration settings');
+        await expect(page.locator('#tab-tip')).toHaveText('Filter settings for AI-generated games');
         await expect(page.locator('#tab-tip')).toHaveCSS('transition-delay', /^1s/);
 
         await page.keyboard.press('Enter');
@@ -234,24 +256,30 @@ test.describe('Popup — Section 508', () => {
         expect((await opened).url()).toContain('/app/621/');
     });
 
-    test('the language tab opens from the keyboard onto a grid with one tab stop: arrows move, Enter picks, Escape folds', async ({ page, context }) => {
+    test('the language page opens from the keyboard onto a grid with one tab stop: arrows move, Enter picks, Escape goes back', async ({ page, context }) => {
         await openPopup(page, context);
-        await tabTo(page, '#tab-ai');
-        await page.keyboard.press('ArrowRight');
-        await expect(page.locator('#tab-lang')).toBeFocused();
+        await tabTo(page, '#settings-btn');
         await page.keyboard.press('Enter');
-        await expect(page.locator('#tab-lang')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#settings-back')).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#set-tab-gen')).toBeFocused();
+        await page.keyboard.press('ArrowRight');
+        await expect(page.locator('#set-tab-lang')).toBeFocused();
+        await expect(page.locator('#set-tab-lang')).toHaveAttribute('aria-selected', 'true');
         // The grid comes next in the Tab order, on the current language.
         await page.keyboard.press('Tab');
         await expect(page.locator('.lang-opt[data-lang="en"]')).toBeFocused();
         await expect(page.locator('.lang-opt[tabindex="0"]')).toHaveCount(1);
 
         await page.keyboard.press('Escape');
-        await expect(page.locator('#tab-lang')).toHaveAttribute('aria-selected', 'false');
-        await expect(page.locator('#tab-lang')).toBeFocused();
+        await expect(page.locator('#settings-layer')).toBeHidden();
+        await expect(page.locator('#settings-btn')).toBeFocused();
 
+        // The screen comes back on its first page.
         await page.keyboard.press('Enter');
-        await page.keyboard.press('Tab');
+        await expect(page.locator('#settings-back')).toBeFocused();
+        await page.locator('#set-tab-lang').click();
+        await page.locator('.lang-opt[data-lang="en"]').focus();
         await page.keyboard.press('Home');
         const first = await page.locator('.lang-opt').first().getAttribute('data-lang');
         await expect(page.locator('.lang-opt').first()).toBeFocused();
@@ -262,9 +290,9 @@ test.describe('Popup — Section 508', () => {
         await page.keyboard.press('ArrowUp');
         await page.keyboard.press('Enter');
         await expect(page.locator('html')).toHaveAttribute('lang', first);
-        // The pick folds the tab and gives the focus back to it.
-        await expect(page.locator('#tab-lang')).toBeFocused();
-        await expect(page.locator('#tab-lang')).toHaveAttribute('aria-selected', 'false');
+        // The pick keeps the page and the focus on the picked language.
+        await expect(page.locator('#set-tab-lang')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator(`.lang-opt[data-lang="${first}"]`)).toBeFocused();
     });
 
     test('Escape shuts the undo menu and gives the focus back to its button', async ({ page, context }) => {
@@ -285,28 +313,27 @@ test.describe('Popup — Section 508', () => {
         await expect(page.locator('#undo-btn')).toBeFocused();
     });
 
-    test('the lists drawer opened from the keyboard takes the focus, and its year list walks by arrows', async ({ page, context }) => {
+    test('the lists drawer opened from the keyboard takes the focus, and a folder opens and shuts from it', async ({ page, context }) => {
         await openPopup(page, context);
         await tabTo(page, '#lists-btn');
         await page.keyboard.press('Enter');
-        await expect(page.locator('#lists-drawer .ai-year')).toBeFocused();
+        const ai = page.locator('#ai-pane .folder-row');
+        await expect(ai).toBeFocused();
+        await expect(ai).toHaveAttribute('aria-expanded', 'false');
 
         await page.keyboard.press('Enter');
-        await expect(page.locator('.ai-years')).toHaveClass(/open/);
-        const opts = page.locator('.ai-opt');
-        const at = await opts.evaluateAll(els => els.indexOf(document.activeElement));
-        await page.keyboard.press('Home');
-        await expect(opts.first()).toBeFocused();
-        await page.keyboard.press('ArrowDown');
-        await expect(opts.nth(1)).toBeFocused();
-        expect(at).toBeGreaterThanOrEqual(0);
-        // The list is one Tab stop: Tab leaves it at once.
+        await expect(ai).toHaveAttribute('aria-expanded', 'true');
+        await expect(ai).toBeFocused();
+        // A shut folder's rows are out of the Tab order: Tab goes into the open one.
         await page.keyboard.press('Tab');
-        expect(await page.evaluate(() => document.activeElement.classList.contains('ai-opt'))).toBe(false);
+        expect(await page.evaluate(() => !!document.activeElement.closest('#ai-pane .fold'))).toBe(true);
         await page.keyboard.press('Shift+Tab');
+        await expect(ai).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(ai).toHaveAttribute('aria-expanded', 'false');
+        await page.keyboard.press('Tab');
+        expect(await page.evaluate(() => !!document.activeElement.closest('#ai-pane .fold'))).toBe(false);
 
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.ai-years')).not.toHaveClass(/open/);
         await page.keyboard.press('Escape');
         await expect(page.locator('#lists-btn')).toBeFocused();
         await expect(page.locator('#lists-btn')).toHaveAttribute('aria-expanded', 'false');

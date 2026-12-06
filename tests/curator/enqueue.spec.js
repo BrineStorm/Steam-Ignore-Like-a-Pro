@@ -4,16 +4,16 @@ const {
     getExtensionStorage,
     clearExtensionStorage,
 } = require('../_extension.js');
-const { interceptIgnoreApi } = require('./_helpers.js');
+const { interceptIgnoreApi, menuUnderButton } = require('./_helpers.js');
 
 // Phase-2 curator "Add to ignore queue" button (src/curator/main.js), driven on
 // a LIVE curator page. Curator pages are public; picking a filter stages a job
 // into chrome.storage.local and kicks off enumeration (read-only ajax). The
 // drainer then runs — so we intercept the ignore endpoint (interceptIgnoreApi):
 // no real game is ever ignored. Covers injection + logo, the drop-out filter
-// menu, staging a job, the already-added state (the square of what is queued,
-// its tip, the "In queue" and locked rows), the other review type added as a
-// job of its own, and the 3-job cap restriction.
+// menu, staging a job, the already-added state (the barber outline, the
+// underlined and locked rows, the marks of the job that runs), the other review
+// type added as a job of its own, and the 3-job cap restriction.
 
 // Known public anti-AI curators. Steam redirects the
 // bare /curator/<id>/ to the full slug URL; curatorId() matches either form.
@@ -160,6 +160,9 @@ test.describe('Curator — enqueue button', () => {
         // style to informational-only (0 not_recommended rows at the time of writing),
         // and the broad filter stays valid whichever negative style it uses.
         await page.locator('.ilap-curator-menu.open [data-value="all_but_recommended"]').click();
+        // The logo turns into a check for a moment (1.6 s from the pick, which
+        // the curator's read below can outlast), then the barber outline stays.
+        await expect(page.locator(BTN)).toHaveClass(/ilap-done/);
 
         await expect.poll(async () => await readQueue(context)).toHaveLength(1);
         const [job] = await readQueue(context);
@@ -170,50 +173,51 @@ test.describe('Curator — enqueue button', () => {
             .not.toBe('enumerating');
 
         await expect(page.locator('.ilap-toast')).toContainText(/added to queue/i);
-        // The menu that faded out with the pick was not redrawn: no "In queue" on
-        // its rows. Opened again, it is drawn from the queue as it is.
-        await expect(page.locator('.ilap-curator-menu .ilap-opt-pill')).toHaveCount(0);
+        await expect(page.locator(BTN)).not.toHaveClass(/ilap-done/, { timeout: 5000 });
+        await expect(page.locator(BTN)).toHaveClass(/ilap-queued/);
+        // The menu that faded out with the pick was not redrawn. Opened again, it
+        // is drawn from the queue as it is.
         await page.locator(BTN).click();
-        await expect(page.locator('.ilap-curator-menu.open [data-value="all_but_recommended"] .ilap-opt-pill')).toHaveCount(1);
+        await expect(page.locator('.ilap-curator-menu.open [data-value="all_but_recommended"]')).toHaveClass(/active/);
     });
 
-    // The square before "Added": its fill, the filter its tip names, and whether
-    // it shows at all. Gradient = both review types.
-    const squareOf = (page) => page.evaluate((btn) => {
-        const sq = document.querySelector(btn + ' .ilap-cur-sq');
-        const cs = getComputedStyle(sq);
-        return { shown: !sq.hidden, color: cs.backgroundColor, gradient: cs.backgroundImage.includes('gradient') };
+    // The button's marks: its name, and the barber outline of a queued job.
+    const marksOf = (page) => page.evaluate((btn) => {
+        const b = document.querySelector(btn);
+        const ring = b.querySelector('.ilap-cur-barber');
+        const barber = getComputedStyle(ring);
+        const stripes = getComputedStyle(ring, '::before');
+        return {
+            queued: b.classList.contains('ilap-queued'), running: b.classList.contains('ilap-running'),
+            stripes: stripes.backgroundImage.includes('gradient') && barber.opacity === '1',
+            title: b.getAttribute('title'), label: b.getAttribute('aria-label'),
+        };
     }, BTN);
-    const YELLOW = 'rgb(241, 222, 116)';   // filters.js COLORS.informational
-    // Each row's state in the open menu: 'queued' (highlighted), 'locked', or '',
-    // and '+tag' for the "In queue" pill.
+    // Each row's state in the open menu: 'queued' (underlined), 'locked', or '',
+    // and '+line' for the barber underline under it.
     const rowStates = (page) => page.evaluate(() => {
         const out = {};
         for (const r of document.querySelectorAll('.ilap-curator-menu .ilap-curator-opt')) {
             const state = r.classList.contains('active') ? 'queued' : r.classList.contains('locked') ? 'locked' : '';
-            out[r.dataset.value] = state + (r.querySelector('.ilap-opt-pill') ? '+tag' : '');
+            out[r.dataset.value] = state + (getComputedStyle(r, '::after').backgroundImage.includes('gradient') ? '+line' : '');
         }
         return out;
     });
 
-    test('An already-queued curator shows "Added" with its filter\'s square, tip and "In queue" row', async ({ page, context }) => {
+    test('An already-queued curator is named "Added", wears the barber outline, and underlines its row', async ({ page, context }) => {
         await setExtensionStorage(context, { ilap_curator_queue: [makeJob(CURATOR_ID, 'informational')] });
         await openCurator(page);
 
-        await expect(page.locator(`${BTN} .ilap-cur-label`)).toHaveText(/added to ignore queue/i);
-        expect(await squareOf(page)).toMatchObject({ shown: true, color: YELLOW, gradient: false });
+        await expect(page.locator(BTN)).toHaveAttribute('aria-label', /added to ignore queue/i);
+        await expect.poll(() => marksOf(page)).toMatchObject({ queued: true, stripes: true });
+        expect((await marksOf(page)).title, 'its name shows in our tooltip').toBeNull();
 
-        // The square's tip names the filter, as the queue applet's does.
-        await page.locator(`${BTN} .ilap-cur-sq`).hover();
-        await expect(page.locator('.ilap-cur-tip.show')).toHaveText(/informational only/i);
-
-        // The queued filter wears the pill and its cross; the other type and "All
-        // except Recommended" can still be picked.
+        // The queued filter is underlined and has its cross. The other type and
+        // "All except Recommended" can still be picked.
         await page.locator(BTN).click();
         expect(await rowStates(page)).toEqual({
-            not_recommended: '', informational: 'queued+tag', all_but_recommended: ''
+            not_recommended: '', informational: 'queued+line', all_but_recommended: ''
         });
-        await expect(page.locator('.ilap-curator-menu.open .ilap-opt-pill')).toHaveText(/in queue/i);
         await expect(page.locator('.ilap-curator-menu.open [data-act="remove"]')).toHaveCount(1);
         // Pause lives in the queue applet only.
         await expect(page.locator('.ilap-curator-menu.open [data-act="pause"]')).toHaveCount(0);
@@ -231,9 +235,9 @@ test.describe('Curator — enqueue button', () => {
         await expect.poll(async () => (await readQueue(context)).map(j => j.id)).toEqual([inf.id]);
         await expect(page.locator('.ilap-curator-menu.open')).toBeVisible();
         await expect.poll(() => rowStates(page)).toEqual({
-            not_recommended: '', informational: 'queued+tag', all_but_recommended: ''
+            not_recommended: '', informational: 'queued+line', all_but_recommended: ''
         });
-        await expect.poll(async () => (await squareOf(page)).color).toBe(YELLOW);
+        expect((await marksOf(page)).queued).toBe(true);
     });
 
     test('"All except Recommended" with one type queued adds the other type as a job of its own', async ({ page, context }) => {
@@ -251,22 +255,22 @@ test.describe('Curator — enqueue button', () => {
         expect(queue[1]).toMatchObject({ curatorId: CURATOR_ID, filter: 'informational' });
         await expect(page.locator('.ilap-toast')).toContainText(/added to queue/i);
 
-        // Both types queued: the square turns to the gradient, everything is in the queue.
-        await expect.poll(async () => (await squareOf(page)).gradient).toBe(true);
+        // Both types queued: everything is in the queue.
+        await expect.poll(async () => (await marksOf(page)).queued).toBe(true);
         await page.locator(BTN).click();
         expect(await rowStates(page)).toEqual({
-            not_recommended: 'queued+tag', informational: 'queued+tag', all_but_recommended: 'locked'
+            not_recommended: 'queued+line', informational: 'queued+line', all_but_recommended: 'locked'
         });
     });
 
     test('A job of both locks the two others: a click on one changes nothing and keeps the menu open', async ({ page, context }) => {
         await setExtensionStorage(context, { ilap_curator_queue: [makeJob(CURATOR_ID, 'all_but_recommended')] });
         await openCurator(page);
-        expect(await squareOf(page)).toMatchObject({ shown: true, gradient: true });
+        await expect.poll(async () => (await marksOf(page)).queued).toBe(true);
 
         await page.locator(BTN).click();
         expect(await rowStates(page)).toEqual({
-            not_recommended: 'locked', informational: 'locked', all_but_recommended: 'queued+tag'
+            not_recommended: 'locked', informational: 'locked', all_but_recommended: 'queued+line'
         });
         // force: the locked row is aria-disabled, which Playwright will not click; a mouse still can.
         await page.locator('.ilap-curator-menu.open [data-value="informational"]').click({ force: true });
@@ -274,82 +278,69 @@ test.describe('Curator — enqueue button', () => {
         expect(await readQueue(context)).toHaveLength(1);
     });
 
-    test('A job removed or finished elsewhere: the square and the locks follow the queue', async ({ page, context }) => {
+    test('A job removed or finished elsewhere: the outline and the locks follow the queue', async ({ page, context }) => {
         const nr = makeJob(CURATOR_ID, 'not_recommended');
         const inf = makeJob(CURATOR_ID, 'informational');
         await setExtensionStorage(context, { ilap_curator_queue: [nr, inf] });
         await openCurator(page);
-        expect(await squareOf(page)).toMatchObject({ shown: true, gradient: true });
+        await expect.poll(async () => (await marksOf(page)).queued).toBe(true);
 
         // The menu stays open through it: another window's write redraws it in place.
         await page.locator(BTN).click();
 
-        // Not Recommended leaves the queue: the gradient goes yellow, and "All
-        // except Recommended" is free again.
+        // Not Recommended leaves the queue: "All except Recommended" is free again.
         await setExtensionStorage(context, { ilap_curator_queue: [inf] });
-        await expect.poll(async () => (await squareOf(page)).color).toBe(YELLOW);
-        expect((await squareOf(page)).gradient).toBe(false);
-        expect(await rowStates(page)).toEqual({
-            not_recommended: '', informational: 'queued+tag', all_but_recommended: ''
+        await expect.poll(() => rowStates(page)).toEqual({
+            not_recommended: '', informational: 'queued+line', all_but_recommended: ''
         });
 
-        // And the last one: the button is back to Add, with no square.
+        // And the last one: the button is back to Add, with its plain outline.
         await setExtensionStorage(context, { ilap_curator_queue: [] });
-        await expect(page.locator(`${BTN} .ilap-cur-label`)).toHaveText(/add to ignore queue/i);
-        expect((await squareOf(page)).shown).toBe(false);
-        await expect(page.locator('.ilap-curator-menu.open .ilap-opt-pill')).toHaveCount(0);
+        await expect(page.locator(BTN)).toHaveAttribute('aria-label', /add to ignore queue/i);
+        await expect.poll(() => marksOf(page)).toMatchObject({ queued: false, running: false, stripes: false });
+        await expect(page.locator('.ilap-curator-menu.open .ilap-curator-opt.active')).toHaveCount(0);
     });
 
-    test('Re-renders do not grow the button (the width ratchet)', async ({ page, context }) => {
-        await setExtensionStorage(context, { ilap_curator_queue: [makeJob(CURATOR_ID, 'informational')] });
+    test('The job that runs now moves the outline and its row\'s underline; a paused one stops them', async ({ page, context }) => {
+        const job = makeJob(CURATOR_ID, 'informational');
+        // Another owner's live lease on this curator: the job "runs", and the
+        // drainer of this test cannot take it over.
+        const lock = { owner: 'other-window', jobId: job.id, expiresAt: Date.now() + 120000 };
+        await setExtensionStorage(context, { ilap_curator_queue: [job], ['ilap_curator_lock_' + CURATOR_ID]: lock });
         await openCurator(page);
-        // Measured only once Steam's webfont has settled: the label is the
-        // button's width, and a measurement taken while it is still laid out in
-        // the fallback face compares two different fonts.
-        await page.evaluate(() => document.fonts.ready);
-        const w0 = (await page.locator(BTN).boundingBox()).width;
-        const label0 = await page.locator(`${BTN} .ilap-cur-label`).textContent();
+        await expect.poll(() => marksOf(page)).toMatchObject({ queued: true, running: true });
+        await page.locator(BTN).click();
+        const row = page.locator('.ilap-curator-menu.open [data-value="informational"]');
+        await expect(row).toHaveClass(/running/);
+        expect(await row.evaluate(r => getComputedStyle(r, '::after').animationName)).toBe('ilap-cur-barber');
 
-        // Open → queue write → close, twice: every sync re-measures the menu.
-        for (const status of ['paused', 'pending']) {
-            await page.locator(BTN).click();
-            const job = Object.assign(makeJob(CURATOR_ID, 'informational'), { status });
-            await setExtensionStorage(context, { ilap_curator_queue: [job] });
-            await expect.poll(async () => (await readQueue(context))[0].status).toBe(status);
-            await page.locator(BTN).click();
-        }
-
-        // Every open→sync cycle used to feed the menu's min-width (button-derived,
-        // +2px of borders) back into the button, ratcheting both wider. Direction,
-        // not exact equality: a full run once produced 276.00006 → 275.00006 here,
-        // a pixel moved by Steam's own rendering, not by this control. The floor
-        // still catches a collapse.
-        await expect.poll(async () => (await page.locator(BTN).boundingBox()).width)
-            .toBeLessThanOrEqual(w0);
-        expect((await page.locator(BTN).boundingBox()).width).toBeGreaterThan(w0 - 4);
-        expect(await page.locator(`${BTN} .ilap-cur-label`).textContent()).toBe(label0);
+        await setExtensionStorage(context, { ilap_curator_queue: [Object.assign({}, job, { status: 'paused' })] });
+        await expect.poll(() => marksOf(page)).toMatchObject({ queued: true, running: false });
+        await expect(row).not.toHaveClass(/running/);
     });
 
-    test('The button keeps one width from Add to Added, at least as wide as the menu rows', async ({ page, context }) => {
+    test('The icon keeps its size from Add to Added, and its menu opens to the left under it', async ({ page, context }) => {
         await openCurator(page);
         await page.evaluate(() => document.fonts.ready);
-        // Settled: no width animation left running on the button.
-        const settledWidth = async () => {
-            await page.waitForFunction((b) => document.querySelector(b).getAnimations().length === 0, BTN);
-            return (await page.locator(BTN).boundingBox()).width;
+        const size = async () => {
+            const b = await page.locator(BTN).boundingBox();
+            return [Math.round(b.width), Math.round(b.height)];
         };
-        const w0 = await settledWidth();
-        await expect(page.locator(`${BTN} .ilap-cur-div`)).toBeVisible();
+        expect(await size()).toEqual([20, 20]);
+        await page.locator(BTN).click();
+        await page.locator('.ilap-curator-menu.open').waitFor();
+        expect(await menuUnderButton(page)).toEqual({ below: true, right: true, twoLines: true });
+        await page.mouse.click(5, 300);
+        await expect(page.locator('.ilap-curator-menu.open')).toHaveCount(0);
 
         await setExtensionStorage(context, { ilap_curator_queue: [makeJob(CURATOR_ID, 'all_but_recommended')] });
-        await expect(page.locator(`${BTN} .ilap-cur-label`)).toHaveText(/added to ignore queue/i);
-        expect(Math.abs((await settledWidth()) - w0)).toBeLessThan(1);
+        await expect(page.locator(BTN)).toHaveAttribute('aria-label', /added to ignore queue/i);
+        expect(await size()).toEqual([20, 20]);
 
-        // The open menu matches the button: no plain row is wider than it.
+        // With a queued row, its cross in it, the menu still sits the same way.
         await page.locator(BTN).click();
-        const rows = await page.evaluate(() => [...document.querySelectorAll('.ilap-curator-menu.open .ilap-curator-opt:not(.active)')]
-            .map(r => r.scrollWidth));
-        for (const rw of rows) expect(rw).toBeLessThanOrEqual(w0 + 1);
+        await page.locator('.ilap-curator-menu.open').waitFor();
+        expect(await menuUnderButton(page)).toEqual({ below: true, right: true, twoLines: true });
     });
 
     test('Cross-window sync: an OPEN droplist redraws live when the queue changes elsewhere', async ({ page, context }) => {
@@ -359,7 +350,7 @@ test.describe('Curator — enqueue button', () => {
         await page.locator(BTN).click();
         const menu = page.locator('.ilap-curator-menu.open');
         await expect(menu.locator('.ilap-curator-opt')).toHaveCount(3);
-        await expect(menu.locator('.ilap-opt-pill')).toHaveCount(0);
+        await expect(menu.locator('.ilap-curator-opt.active')).toHaveCount(0);
 
         // Another window stages a job of both for this curator: the OPEN menu
         // re-renders in place, its row queued and the two others locked.
@@ -367,9 +358,8 @@ test.describe('Curator — enqueue button', () => {
         await expect(menu.locator('.ilap-curator-opt.active')).toHaveAttribute('data-value', 'all_but_recommended');
         await expect(menu.locator('.ilap-curator-opt.locked')).toHaveCount(2);
 
-        // And the job removed elsewhere: the same open menu drops every tag.
+        // And the job removed elsewhere: the same open menu frees every row.
         await setExtensionStorage(context, { ilap_curator_queue: [] });
-        await expect(menu.locator('.ilap-opt-pill')).toHaveCount(0);
         await expect(menu.locator('.ilap-curator-opt.active, .ilap-curator-opt.locked')).toHaveCount(0);
     });
 
@@ -416,20 +406,32 @@ test.describe('Curator — enqueue button', () => {
         await expect(btn).toBeEnabled();
     });
 
-    test('Live language switch relabels the injected button in place', async ({ page, context }) => {
+    test('Hovering the button shows its name in our tooltip under it, gone as the menu opens', async ({ page }) => {
+        await openCurator(page);
+        const btn = page.locator(BTN), tip = page.locator('.ilap-cur-tip');
+        await btn.hover();
+        await expect(tip).toHaveClass(/shown/);
+        await expect(tip).toHaveText('Add to ignore queue');
+        const b = await btn.boundingBox(), r = await tip.boundingBox();
+        expect(r.y).toBeGreaterThan(b.y + b.height);
+        await btn.click();
+        await expect(tip).not.toHaveClass(/shown/);
+    });
+
+    test('Live language switch renames the injected button in place', async ({ page, context }) => {
         // The i18n onLangChange subscriber (audit altitude finding):
-        // a live ilap_lang change must redraw the content-script UI's labels,
+        // a live ilap_lang change must redraw the content-script UI's names,
         // not just the popup's.
         await openCurator(page);
-        const label = page.locator(`${BTN} .ilap-cur-label`);
-        await expect(label).toHaveText('Add to ignore queue');
+        const btn = page.locator(BTN);
+        await expect(btn).toHaveAttribute('aria-label', 'Add to ignore queue');
 
         await setExtensionStorage(context, { ilap_lang: 'ru' });
-        await expect(label).toHaveText('Добавить в очередь скрытия');
+        await expect(btn).toHaveAttribute('aria-label', 'Добавить в очередь скрытия');
 
         // And back — the subscriber keeps firing, not a one-shot.
         await setExtensionStorage(context, { ilap_lang: 'en' });
-        await expect(label).toHaveText('Add to ignore queue');
+        await expect(btn).toHaveAttribute('aria-label', 'Add to ignore queue');
     });
 
     test('Master OFF: the button is not injected; flipping it live removes and restores it', async ({ page, context }) => {
@@ -448,7 +450,7 @@ test.describe('Curator — enqueue button', () => {
         await setExtensionStorage(context, { ilap_master_enabled: true });
         await expect(page.locator(BTN)).toBeVisible({ timeout: 20000 });
         // …in its Added state, i.e. the storage sync of the fresh injection works.
-        await expect(page.locator(`${BTN} .ilap-cur-label`)).toHaveText('Added to ignore queue');
+        await expect(page.locator(BTN)).toHaveAttribute('aria-label', 'Added to ignore queue');
 
         // …and turning it off again takes the button AND its <body>-level menu.
         await expect(page.locator('#ilap-curator-style')).toHaveCount(1);

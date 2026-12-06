@@ -14,12 +14,14 @@
     const ORPHAN_AGE_MS = 10 * 60 * 1000;
 
     class EnqueueService {
-        constructor({ store, cache, enumerator, filters, maxJobs }) {
+        constructor({ store, cache, enumerator, filters, dlc, maxJobs }) {
             this.store = store;
             this.cache = cache;     // curator/cache.js
             this.enumerator = enumerator;
             this.filters = filters; // curator/filters.js
+            this.dlc = dlc;         // src/dlc.js: each game's DLCs go after it
             this.maxJobs = maxJobs;
+            this._reading = new Map();   // curator id -> its read in flight (_apps)
         }
 
         // Add a job for what a pick of `filter` lacks (ILAP_Filters.filterToAdd):
@@ -57,39 +59,20 @@
         // it drainable. { ok:true }; { error:true } when no list could be built and
         // the job was dropped; undefined when the user removed it meanwhile.
         async resolve(id, jobId, name, filter) {
-            const Enum = this.enumerator, Store = this.store, Cache = this.cache;
+            const Enum = this.enumerator, Store = this.store;
             try {
-                let apps;
-                // A run that stopped short. The cache only ever holds complete
-                // runs (below), so a cache hit is never partial.
-                let partial = false;
-                const cached = await Cache.get(id);
-                if (cached && Cache.isFresh(cached, Date.now())) {
-                    apps = cached.apps;
-                } else {
-                    const result = await Enum.enumerate(id);
-                    partial = !!result.partial;
-                    // A run that failed part-way is NOT cached: the retention
-                    // cache is keyed by curator alone, so a truncated list would
-                    // be served for the whole TTL and every re-add within it
-                    // would silently inherit the same short job. The job at hand
-                    // still runs on what was read — the user asked for it, and a
-                    // partial pass is what the next enumeration will finish.
-                    if (!result.partial) {
-                        await Cache.put(id, { total: result.total, name, apps: result.apps });
-                    }
-                    apps = result.apps;
-                }
+                const { apps, partial } = await this._apps(id, name);
 
                 if (await this._settled(jobId)) return;
 
-                const appids = Enum.filterAppids(apps, filter);
+                const games = Enum.filterAppids(apps, filter);
                 // Nothing parsed (a markup change reads as 0 rows) or nothing under
                 // this filter: drop the job rather than leave an empty row.
-                if (appids.length === 0) {
+                if (games.length === 0) {
                     await Store.removeJob(jobId);
                     return { error: true };
                 }
+                const appids = await this.dlc.inline(games);
                 // A pause made while enumerating survives. The list is stored in
                 // the same write (Store.getList), and the check is made again inside it.
                 await Store.updateJob(jobId, (j) => (Store.hasList(j) ? null : {
@@ -105,6 +88,35 @@
                 await Store.removeJob(jobId);
                 return { error: true };
             }
+        }
+
+        // The curator's games as { apps, partial }, from the retention cache when
+        // fresh. Two picks in a row (Not Recommended, then Informational) share
+        // one read in this tab, as the cache is written only after it ends.
+        _apps(id, name) {
+            if (!this._reading.has(id)) {
+                this._reading.set(id, this._read(id, name).finally(() => this._reading.delete(id)));
+            }
+            return this._reading.get(id);
+        }
+
+        async _read(id, name) {
+            const Cache = this.cache;
+            // The cache only ever holds complete runs (below), so a cache hit
+            // is never partial.
+            const cached = await Cache.get(id);
+            if (cached && Cache.isFresh(cached, Date.now())) return { apps: cached.apps, partial: false };
+            const result = await this.enumerator.enumerate(id);
+            // A run that failed part-way is NOT cached: the retention
+            // cache is keyed by curator alone, so a truncated list would
+            // be served for the whole TTL and every re-add within it
+            // would silently inherit the same short job. The job at hand
+            // still runs on what was read — the user asked for it, and a
+            // partial pass is what the next enumeration will finish.
+            if (!result.partial) {
+                await Cache.put(id, { total: result.total, name, apps: result.apps });
+            }
+            return { apps: result.apps, partial: !!result.partial };
         }
 
         // No read of this one's can matter any more: the user removed the job while

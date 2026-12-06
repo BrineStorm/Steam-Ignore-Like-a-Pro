@@ -461,6 +461,6 @@ test.describe('ManualIgnore — ConfigService (unit)', () => {
         // more, and marching on would wire listeners against a dead context
         // instead of saying so once. The rejection is boot()'s to log.
         const { service } = loadConfig({}, { getThrows: true });
-        await expect(service.init()).rejects.toThrow(/invalidated/i);
+        await expect(Promise.resolve(service.init())).rejects.toThrow(/invalidated/i);
     });
 });

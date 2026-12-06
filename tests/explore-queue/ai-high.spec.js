@@ -72,12 +72,16 @@ test.describe('Classic DQ — AI games on the AI tab\'s HIGH level', () => {
     test('HIGH ignores a game with no reviews for its disclosure, in the page\'s language', async ({ page, context }) => {
         test.setTimeout(180000);
         const calls = await interceptIgnoreApi(context);
-        await setExtensionStorage(context, { ilap_ai_level: 3 });
+        await setExtensionStorage(context, { ilap_ai_level: 3, ilap_lang: 'en' });
         await rewriteQueuePages(context, AI_RU);
         const appid = await openUnlistedGame(page);
 
         expect(await runAndReadBadge(page)).toBe('IGNORED');
         expect(calls.filter(c => c.appid === appid)).toEqual([{ appid, reason: 0 }]);
+        // The tooltip names the AI filter, not the reviews.
+        const tip = page.locator('.ilap-tooltip').first();
+        await expect(tip).toContainText('Ignored by the AI filter on High');
+        await expect(tip).not.toContainText('Ignore criteria');
     });
 
     test('the Mature Content Description of the same id is no disclosure', async ({ page, context }) => {

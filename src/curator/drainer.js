@@ -45,13 +45,16 @@
     // How often a long pass reads the account again. A built-in list runs for
     // over an hour, and a game wishlisted meanwhile must still be spared.
     const REREAD_MS = 10 * 60 * 1000;
+    // Skips that count nothing write the cursor at most this often (_drainJob).
+    const HELD_CURSOR_MS = 1000;
 
     // An MI entry keeps its swipe's reason (0 Default, 2 Played Elsewhere).
     const miReason = (meta) => (meta && Number.isFinite(meta.reason) ? meta.reason : REASON);
     // An MI entry that came from a bundle with no free job slot
     // (Store.stageBundle) or from an AI game a page loaded while browsing
-    // (manual-ignore/ai-browse.js): an automated ignore like a bundle job's.
-    const automatedMi = (meta) => !!(meta && (meta.bundle || meta.auto));
+    // (manual-ignore/ai-browse.js), or a DLC that follows its game (src/dlc.js):
+    // an automated ignore like a bundle job's.
+    const automatedMi = (meta) => !!(meta && (meta.bundle || meta.auto || meta.dlcOf));
 
     // What each job type does where the loop POSTs, lands or drops an entry.
     // Lease, cursor, gate and retries are shared. `entry` is _entryAt's;
@@ -67,12 +70,15 @@
     //   onLanded(d, job, entry, prev)     Steam accepted it; runs before the cursor moves.
     //                                     `prev`: the reason before it, null = was not ignored
     //   droppedLogEntry(job, appid, meta) the log record of a drop, or null
-    //   onDropped(d, appid, meta, why)    what a drop leaves: the tabs told, a mark kept.
+    //   onDropped(d, appid, meta, why, entry) what a drop leaves: the tabs told, a mark kept.
     //                                     `why` 'unavailable' or 'failed', as the log says
-    //   onFinished(d, job)                the job ran to its end and was removed
+    //   onFinished(d, job, ignored)       the job ran to its end and was removed. `ignored`:
+    //                                     the last pass's read, null when no pass read it
+    //   finishWrite(d, job)               or absent: keys written with that removal
     //   cancellable                       entries can be taken back before their POST
     //   accountSkip(ignored, entry)       why the account's own lists leave this entry out:
     //                                     'wishlisted' or 'owned' (skipped, counted),
+    //                                     'blue' (a game kept as Played Elsewhere, skipped),
     //                                     'unread' (the pass stops before it), or null
     //   readsUserdata                     the pass starts with a userdata read
     //   needsRead                         with no read, or one that is empty on a dead
@@ -83,6 +89,8 @@
     //   reconcile(d, entry, now, prev)    or null: what a gesture did to the entry while its
     //                                     POST was out, `now` being its meta after the POST
     //   needsApi                          the method of `api` a host must have to drain it
+    //   orphan(d, entry, ignored, readAt) for a DLC that follows its game (entry.dlcOf):
+    //                                     its game did not go that way, so it stays
 
     // An automated ignore never takes a game the user wishlisted or owns. A read
     // with no wishlist or library cannot tell it safe, so it waits for the next pass.
@@ -103,9 +111,34 @@
     // is the word for it: a POST would replace the user's reason and count it twice.
     const ignoredUnseen = (d, e, readAt) => d._readPredatesIgnore(e.appid, readAt);
 
+    // A game a built-in list's ignore put on the list, found there by a job that
+    // wants it too: a 'dedupe' entry keeps a later run of that list from taking
+    // it off (PresetRun.removalsOf), however the list changes. Once per such
+    // ignore. Another list needs none, its done mark keeps the game
+    // (PresetRun.keptBy), and a DLC goes with its game. `curatorId(e)`: the
+    // entry's, as the job's ignore would log it.
+    const claimListGame = (source, curatorId) => async (d, e) => {
+        if (e.dlcOf) return;
+        const own = await d.log.ownerOf(e.appid);
+        if (!own.by.startsWith(d.store.PRESET_ID_PREFIX) || own.claimedAt >= own.at) return;
+        await d.log.append({ appid: e.appid, source, curatorId: curatorId(e), skipped: 'dedupe' });
+    };
+
     // A rolled-back game is marked undone in the log, and a built-in list that
     // ignored it is no longer all ignored, so the lists menu offers it again.
     const markRolledBack = async (d, e) => d.marks.unmarkPresets(await d.log.markUndone(e.appid, e.entryTs));
+
+    // A DLC follows its game when the game is red: ignored from `since` on, or
+    // found red by the read, as a list's game ignored before the list ran is
+    // (src/dlc.js). A game skipped, dropped or rolled back leaves its DLCs.
+    const ignoreOrphan = async (d, e, ignored, readAt) => ignored.get(e.dlcOf) === 2
+        || ((await d.log.lastIgnoredAt(e.dlcOf)) < e.since
+            && (ignored.get(e.dlcOf) !== 0 || await d._readPredatesUndo(e.dlcOf, readAt)));
+    // A rollback takes a DLC only off a game that came off the list, and leaves
+    // a DLC ignored as Played Elsewhere.
+    const undoOrphan = async (d, e, ignored, readAt) => ignored.get(e.appid) === 2
+        || (ignored.has(e.dlcOf) && !(await d._readPredatesUndo(e.dlcOf, readAt)))
+        || (await d.log.wasReIgnoredAfter(e.dlcOf, e.entryTs));
 
     // Both rollbacks, the droplist undo and the solo un-ignore (gesture, badge
     // click): the game comes off the list.
@@ -130,7 +163,9 @@
         // A failed rollback stays undoable, so it leaves no skipped record.
         droppedLogEntry: () => null,
         // Nothing to un-badge (the game stays ignored); the user is told instead.
-        async onDropped(d) {
+        // A DLC that followed its game goes unsaid, as on the ignore side.
+        async onDropped(d, appid, meta, why, e) {
+            if (e.dlcOf) return;
             await d.store.signalUndoFailed('failed');
         },
         onFinished: (d, job) => d.stats.saveJob(job),
@@ -140,18 +175,28 @@
         needsRead: true,
         freshCursor: true,
         reconcile: null,
+        orphan: undoOrphan,
     };
+
+    // A solo un-ignore takes the game's DLCs off too. The droplist undo has
+    // them in its list (UndoService).
+    const MIUNDO_POLICY = Object.assign({}, UNDO_POLICY, {
+        async onLanded(d, job, e) {
+            await UNDO_POLICY.onLanded(d, job, e);
+            if (!e.dlcOf) await d.dlc.unfollow(e.appid, e.meta ? e.meta.name : '');
+        },
+    });
 
     const CURATOR_POLICY = {
         // Any reason will do: a curator list never overrides the user's own.
         satisfied: (ignored, e) => ignored.has(e.appid),
         staleRead: ignoreReadIsStale,
-        onDeduped: async () => {},
+        onDeduped: claimListGame('curator', e => e.curatorId),
         superseded: ignoredUnseen,
         landedReason: () => REASON,
         post: (d, e) => d.api.ignore(e.appid, REASON),
         async onLanded(d, job, e) {
-            await d.log.append({ appid: e.appid, source: 'curator', curatorId: job.curatorId });
+            await d.log.append({ appid: e.appid, source: 'curator', curatorId: job.curatorId, dlcOf: e.dlcOf || undefined });
             await d.stats.bumpCount();
         },
         droppedLogEntry: (job, appid) => ({ appid, source: 'curator', curatorId: job.curatorId }),
@@ -164,28 +209,90 @@
         needsRead: false,
         freshCursor: false,
         reconcile: null,
+        orphan: ignoreOrphan,
     };
 
     // A bundle drains like a curator's list, with the reason of the gesture that
     // staged it (kept per app in `meta`, as the MI job keeps it).
     // Run to its end, its capsules get the IGNORED badge (DoneMarks.markBundleDone).
+    // A red bundle's games take their DLCs (src/dlc.js), unless the job lists
+    // them itself (`noFollow`, a game's DLCs from its DLC's page).
+    // A `recolor` entry (the page button's pick, Store.stageBundle) takes a
+    // game kept as Played Elsewhere too: the same POST changes its reason. Such
+    // a change is neither counted nor logged, as the list did not grow.
     const BUNDLE_POLICY = Object.assign({}, CURATOR_POLICY, {
+        satisfied: (ignored, e) => (e.meta && e.meta.recolor
+            ? ignored.get(e.appid) === miReason(e.meta) : ignored.has(e.appid)),
         landedReason: (e) => miReason(e.meta),
         post: (d, e) => d.api.ignore(e.appid, miReason(e.meta)),
-        async onFinished(d, job) {
-            await d.marks.markBundleDone(job);
+        async onLanded(d, job, e, prev) {
+            const ts = Date.now();
+            const name = e.meta ? e.meta.name : '';
+            const follows = !job.noFollow && miReason(e.meta) === REASON;
+            if (prev !== null && prev !== undefined) {
+                if (follows && prev !== REASON) await d.dlc.follow(e.appid, name, await d.log.lastIgnoredAt(e.appid));
+                return;
+            }
+            await CURATOR_POLICY.onLanded(d, job, e);
+            if (follows) await d.dlc.follow(e.appid, name, ts);
+        },
+        async onFinished(d, job, ignored) {
+            await d.marks.markBundleDone(job, await bundleIgnored(d, job, ignored));
             await d.stats.saveJob(job);
         },
     });
 
+    // The games of a finished bundle on Steam's list, { appid: reason }: the
+    // pass's read, which its own POSTs keep current, then the log for a game
+    // this job ignored that the read does not show yet. A game skipped as
+    // owned or wishlisted, or dropped, is in neither.
+    async function bundleIgnored(d, job, ignored) {
+        const out = {};
+        for (const raw of job.appids || []) {
+            const appid = String(raw);
+            if (ignored && ignored.has(appid)) out[appid] = ignored.get(appid);
+            else if (job.addedAt > 0 && (await d.log.lastIgnoredAt(appid)) >= job.addedAt) {
+                out[appid] = miReason(job.meta && job.meta[appid]);
+            }
+        }
+        return out;
+    }
+
     // A built-in list drains like a curator's. Run to its end, it is marked done
     // so the lists menu stops offering it until a release changes the list.
+    // Its job may open with games to take off (PRESET_REMOVAL_POLICY), whose
+    // dedupe is inverted, so the pass needs its read as an undo pass does.
     const PRESET_POLICY = Object.assign({}, CURATOR_POLICY, {
-        async onFinished(d, job) {
-            await d.marks.markPresetDone(job);
-            await d.stats.saveJob(job);
-        },
+        onDeduped: async () => {},
+        finishWrite: (d, job) => d.marks.presetDoneWrite(job),
+        needsRead: true,
     });
+
+    // A game a later release dropped from a built-in list the user ran, taken
+    // off the list in that list's job (src/preset-run.js picks them). A rollback
+    // like an undo, less what an undo says: the list stays run, so its done
+    // mark and auto-update stay, and a failure goes unsaid, as the job is no
+    // undo the user asked for. A game the user moved to Played Elsewhere stays,
+    // and so does one another job wanted since the list was queued: a wish to
+    // ignore beats the list's wish to take off.
+    const markRemoved = (d, e) => d.log.markUndone(e.appid, e.entryTs);
+    const PRESET_REMOVAL_POLICY = Object.assign({}, UNDO_POLICY, {
+        onDeduped: markRemoved,
+        superseded: async (d, e) => (await d.log.wasReIgnoredAfter(e.appid, e.entryTs))
+            || (await d.log.ownerOf(e.appid)).claimedAt > e.entryTs,
+        async onLanded(d, job, e) {
+            await markRemoved(d, e);
+            await d.stats.dropCount();
+            await d.store.signalUnignored(e.appid);
+            await d.marks.unmarkBundlesWith([e.appid]);
+        },
+        async onDropped() {},
+        accountSkip: (ignored, e) => (ignored.get(e.appid) === 2 ? 'blue' : null),
+    });
+
+    // A game's DLCs past what the MI job takes (src/dlc.js) drain like a
+    // curator's list, with no entry in Last Ignored.
+    const DLC_POLICY = Object.assign({}, CURATOR_POLICY, { onFinished: async () => {} });
 
     const MI_POLICY = {
         // A swipe sets its reason: on the list with the other one, Steam takes
@@ -195,7 +302,7 @@
         satisfied: (ignored, e) => (automatedMi(e.meta)
             ? ignored.has(e.appid) : ignored.get(e.appid) === miReason(e.meta)),
         staleRead: ignoreReadIsStale,
-        onDeduped: async () => {},
+        onDeduped: claimListGame('mi', e => (e.meta && typeof e.meta.bundle === 'string' ? e.meta.bundle : undefined)),
         superseded: async (d, e, readAt) => automatedMi(e.meta) && ignoredUnseen(d, e, readAt),
         landedReason: (e) => miReason(e.meta),
         post: (d, e) => d.api.ignore(e.appid, miReason(e.meta)),
@@ -206,24 +313,42 @@
         // may predate a rollback of the game — so a re-ignore never passes for a
         // change; a real change of reason then lands as a plain ignore, counted
         // and undoable.
+        // A DLC that followed its game is counted and logged, and shows in
+        // Last Ignored no more than a curator's game does. A game newly
+        // ignored red takes its DLCs (src/dlc.js).
         async onLanded(d, job, e, prev) {
             const name = e.meta ? e.meta.name : '';
+            if (e.dlcOf) {
+                if (prev !== null) return;
+                await d.log.append({ appid: e.appid, source: 'mi', dlcOf: e.dlcOf });
+                await d.stats.bumpCount();
+                return;
+            }
             if (prev !== null) {
                 await d.stats.saveHistory(name, miReason(e.meta), e.appid);
+                // Blue turned red: the game takes its DLCs now, under the
+                // ignore the log already has for it (0 when it has none).
+                if (prev !== REASON && miReason(e.meta) === REASON) {
+                    await d.dlc.follow(e.appid, name, await d.log.lastIgnoredAt(e.appid));
+                }
                 return;
             }
             await d.stats.save(name, miReason(e.meta), e.appid);
             // The game page's frame says which list or shot ignored it
             // (manual-ignore/list-frame.js). A bundle's app keeps the bundle's id.
             const meta = e.meta || {};
+            const ts = Date.now();
             await d.log.append({ appid: e.appid, name, source: 'mi', auto: meta.auto,
                 curatorId: typeof meta.bundle === 'string' ? meta.bundle : undefined });
+            if (miReason(meta) === REASON) await d.dlc.follow(e.appid, name, ts);
         },
         droppedLogEntry: (job, appid, meta) => ({ appid, name: meta ? meta.name : '', source: 'mi' }),
         // The swipe's optimistic badge now lies: drop it, and say why. A game
         // shot while browsing is remembered as refused here, in whichever host
         // drains (the SW has no tab), so no page shoots it again for a while.
+        // A DLC that followed its game has no badge to drop.
         async onDropped(d, appid, meta, why) {
+            if (meta && meta.dlcOf) return;
             if (meta && meta.auto) await d.marks.markAiRefused(appid, why);
             await d.store.signalUnignored(appid, 'failed');
         },
@@ -236,12 +361,13 @@
         readsUserdata: true,
         needsRead: false,
         freshCursor: true,
+        orphan: ignoreOrphan,
         // Taken back: a real rollback, except where the POST only changed a
         // reason, which nothing rolls back. Given the other reason: it goes out
         // too, and Steam takes the repeat as a change.
         async reconcile(d, e, now, prev) {
             if (now.cancelled) {
-                if (prev === null) await d.store.enqueueMiUndo({ appid: e.appid });
+                if (prev === null) await d.store.enqueueMiUndo({ appid: e.appid, name: now.name });
             } else if (miReason(now) !== miReason(e.meta)) {
                 await d.store.enqueueMi({ appid: e.appid, name: now.name, reason: miReason(now), ts: now.ts });
             }
@@ -299,8 +425,10 @@
         [T.BUNDLE]: BUNDLE_POLICY,
         [T.MI]: MI_POLICY,
         [T.UNDO]: UNDO_POLICY,
-        [T.MIUNDO]: UNDO_POLICY,
+        [T.MIUNDO]: MIUNDO_POLICY,
         [T.CREATOR]: CREATOR_POLICY,
+        [T.DLC]: DLC_POLICY,
+        [T.DLCUNDO]: UNDO_POLICY,
     });
 
     // Meant to run and has a list. 'paused' is user intent, 'enumerating' a
@@ -320,13 +448,14 @@
         need(isFn(deps.probeLogin), 'probeLogin');
         need(!!deps.ownerId, 'ownerId');
         need(!!deps.store, 'store');
-        need(hasFns(deps.marks, ['markPresetDone', 'unmarkPresets', 'markBundleDone', 'unmarkBundlesWith', 'markAiRefused']), 'marks');
+        need(hasFns(deps.marks, ['presetDoneWrite', 'unmarkPresets', 'markBundleDone', 'unmarkBundlesWith', 'markAiRefused']), 'marks');
         need(hasFns(deps.lease, ['acquireLock', 'renewLock', 'holdsLock', 'releaseLock']), 'lease');
         need(hasFns(deps.api, ['ignore', 'unignore']), 'api');
         need(hasFns(deps.gate, ['reserve', 'reportRateLimited', 'stopped', 'lastSlotAt', 'quietUntil']), 'gate');
         need(isFn(deps.fetchUserdata), 'fetchUserdata');
-        need(hasFns(deps.log, ['append', 'markUndone', 'lastIgnoredAt', 'lastUndoneAt', 'wasReIgnoredAfter']), 'log');
+        need(hasFns(deps.log, ['append', 'markUndone', 'lastIgnoredAt', 'lastUndoneAt', 'wasReIgnoredAfter', 'ownerOf']), 'log');
         need(hasFns(deps.stats, ['save', 'saveHistory', 'saveJob', 'bumpCount', 'dropCount', 'recordTotal']), 'stats');
+        need(hasFns(deps.dlc, ['follow', 'unfollow']), 'dlc');
         // A host that drains creator jobs needs where their results go.
         if (deps.api.creator) {
             need(isFn(deps.api.creator), 'api.creator');
@@ -362,12 +491,17 @@
             //   dropCount()                       confirmed rollbacks, total only
             //   recordTotal(size)                 Steam's ignore-list size from the pass's read
             this.stats = deps.stats;
+            this.dlc = deps.dlc;                       // src/dlc.js: a game's DLCs follow its ignore
             this.ownerId = deps.ownerId;               // this host's lease identity
             this.policies = policiesFor(this.store.JOB_TYPE);
+            this.removalPolicy = PRESET_REMOVAL_POLICY;
             // 0 disables the standby interval: the SW retries with an alarm.
             this.standbyMs = deps.standbyMs === undefined ? RETRY_TICK_MS : deps.standbyMs;
             // How a pass deferred by MIN_PASS_GAP_MS re-enters its host.
             this.rekick = deps.rekick || (() => this.kick());
+            // Told of each job run to its end once its policy is done with it
+            // (the AI tab's MAX queues the next AI list, src/ai-max.js).
+            this.afterFinished = deps.afterFinished || (async () => {});
             this.draining = false;
             this._timer = null;
             // -Infinity so a fake clock at 0 isn't read as "a pass just ran".
@@ -385,6 +519,13 @@
         kick() { this.drain().catch(() => {}); }
 
         _policyOf(job) { return this.policies[this.store.jobType(job)]; }
+
+        // What a finished job's policy writes with its removal, as
+        // Store.removeIfDrained's `also`, or undefined.
+        _finishWrite(job) {
+            const policy = this._policyOf(job);
+            return policy && policy.finishWrite ? () => policy.finishWrite(this, job) : undefined;
+        }
 
         // Re-run a kick the pass gap swallowed; one timer answers for all of them.
         _armRekick(ms) {
@@ -493,8 +634,9 @@
                 if (!runnable(this.store, j) || !this.store.jobTraits(j)) continue;
                 const cursor = await this._cursorOf(j);
                 if (cursor < this.store.listLength(j)) continue;
-                if (await this.store.removeIfDrained(j.id, cursor, j)) {
-                    await this._policyOf(j).onFinished(this, j);
+                if (await this.store.removeIfDrained(j.id, cursor, j, this._finishWrite(j))) {
+                    await this._policyOf(j).onFinished(this, j, null);
+                    await this.afterFinished(j);
                     await this.store.signalCompleted();
                     removed += 1;
                 }
@@ -516,12 +658,12 @@
         // (region-locked, counted in the job row's skip line) or 'failed' (every
         // retry refused). The log record is the one trace a drop leaves;
         // `skipped` keeps it out of every undo. The caller moves the cursor.
-        async _dropEntry(cur, appid, meta, why) {
-            const policy = this._policyOf(cur);
+        async _dropEntry(cur, entry, why) {
+            const { appid, meta, policy } = entry;
             if (why === 'unavailable') await this.store.bumpSkipped(cur.id);
-            const entry = policy.droppedLogEntry(cur, appid, meta);
-            if (entry) await this.log.append(Object.assign(entry, { skipped: why }));
-            await policy.onDropped(this, appid, meta, why);
+            const record = policy.droppedLogEntry(cur, appid, meta);
+            if (record) await this.log.append(Object.assign(record, { skipped: why }));
+            await policy.onDropped(this, appid, meta, why, entry);
         }
 
         // Resolving does not mean a pass ran: not while one is running, while
@@ -587,14 +729,19 @@
         // One entry of `cur` at `cursor` of its list `appids`, with what the loop
         // decides by.
         _entryAt(cur, appids, cursor) {
-            const appid = String(appids[cursor]);
+            const { appid, dlcOf, removal } = this.store.itemOf(appids[cursor]);
             const meta = cur.meta ? cur.meta[appid] : null;
             return {
-                appid, meta,
-                policy: this._policyOf(cur),
+                appid, meta, curatorId: cur.curatorId,
+                // A game a built-in list's job takes off (Store.removalItem).
+                policy: removal ? this.removalPolicy : this._policyOf(cur),
                 // "Last user intent wins" boundary: the droplist undo job's static
                 // snapshot, or a solo gesture's own time.
                 entryTs: (meta && meta.ts) || cur.snapshotTs || 0,
+                // A DLC that follows its game (src/dlc.js): the game, and when
+                // its ignore starts to count.
+                dlcOf: dlcOf || (meta && meta.dlcOf) || cur.dlcOf || null,
+                since: (meta && meta.since) || cur.since || cur.addedAt || 0,
             };
         }
 
@@ -603,6 +750,7 @@
             const { meta, policy } = entry;
             // Taken back before it was sent (Store.cancelMiEntry).
             if (policy.cancellable && meta && meta.cancelled) return 'cancelled';
+            if (entry.dlcOf && await policy.orphan(this, entry, ignored, readAt)) return 'parent';
             // Already in the state the entry wants — unless the change it would
             // undo is too fresh for userdata to show: for an undo the ignore, for
             // an ignore a rollback of the game.
@@ -633,7 +781,7 @@
                 const appids = await listOf(j);
                 if (!appids) continue;
                 counted.set(j.id, size);
-                const n = appids.map(String)
+                const n = appids.map(a => this.store.itemOf(a)).filter(i => !i.removal).map(i => i.appid)
                     .filter(a => owned.has(a) && !ignored.has(a) && !wishlist.has(a)).length;
                 await this.store.setOwned(j.id, n);
             }
@@ -663,7 +811,7 @@
 
         // The entry's VERDICT after its POST. `prev`: _prevReason's, before it.
         async _handleResult(cur, entry, res, ignored, attempt, prev) {
-            const { appid, meta, policy } = entry;
+            const { appid, policy } = entry;
             if (res && res.ok) {
                 const next = policy.landedReason(entry);
                 if (next === null) ignored.delete(appid);
@@ -678,7 +826,7 @@
             }
             if (res && res.unavailable) {
                 // A permanent per-appid refusal: no retries to spend.
-                await this._dropEntry(cur, appid, meta, 'unavailable');
+                await this._dropEntry(cur, entry, 'unavailable');
                 return VERDICT.DROPPED;
             }
             // A dead session fails every POST while the gate's cached login check
@@ -690,11 +838,11 @@
             // Steam refused this one entry with a live session (a creator the
             // user follows, the 100-creator limit): retrying would be refused too.
             if (res && res.refused) {
-                await this._dropEntry(cur, appid, meta, 'failed');
+                await this._dropEntry(cur, entry, 'failed');
                 return VERDICT.DROPPED;
             }
             if (attempt < MAX_FAILS) return VERDICT.RETRY;
-            await this._dropEntry(cur, appid, meta, 'failed');
+            await this._dropEntry(cur, entry, 'failed');
             return VERDICT.DROPPED;
         }
 
@@ -742,6 +890,43 @@
             return userdata;
         }
 
+        // A long pass goes by what the account says now. A read that fails
+        // leaves the last good one in place, and is not asked again at once.
+        // So does an empty one where that would skip every entry left
+        // (policy.needsRead): no session is confirmed here, as at the start.
+        async _rereadIfDue(pass, policy) {
+            if (!policy.readsUserdata || Date.now() < pass.nextReadAt) return;
+            const at = Date.now();
+            pass.nextReadAt = at + REREAD_MS;
+            const again = await this.fetchUserdata().catch(() => null);
+            if (again && (again.size > 0 || !policy.needsRead)) {
+                pass.ignored = again;
+                pass.readAt = at;
+                pass.counted.clear();   // the owned counts go by this read too
+            }
+        }
+
+        // The cursor is past the end of the list: the job leaves the queue, then
+        // its policy and the host close it. False when a gesture appended
+        // meanwhile, and the job stays to drain that.
+        async _finish(job, cur, cursor, ignored) {
+            if (!(await this.store.removeIfDrained(job.id, cursor, job, this._finishWrite(cur)))) return false;
+            await this._policyOf(cur).onFinished(this, cur, ignored);
+            await this.afterFinished(cur);
+            await this.store.signalCompleted();
+            return true;
+        }
+
+        // What a skip leaves behind besides the cursor step.
+        async _noteSkip(cur, entry, skip) {
+            if (skip === 'wishlisted') await this.store.bumpWishlisted(cur.id);
+            // A game the user keeps as Played Elsewhere settles the list's
+            // claim to it, so no later run takes it off (PresetRun.removalsOf).
+            if (skip === 'blue') {
+                await this.log.append({ appid: entry.appid, source: 'curator', curatorId: cur.curatorId, skipped: 'blue' });
+            }
+        }
+
         async _drainJob(job) {
             // A stored list never changes, so a pass reads each one once. A
             // record's own list is read with the queue on every step: a gesture
@@ -753,14 +938,25 @@
                 return lists.get(j.id);
             };
             const jobPolicy = this._policyOf(job);
-            let readAt = Date.now();
+            const readAt = Date.now();
             const userdata = await this._openRead(jobPolicy, readAt);
             if (userdata === VERDICT.STOP) return VERDICT.STOP;
-            let ignored = userdata || new Map();
-            let nextReadAt = readAt + REREAD_MS;
-            const counted = new Map();
+            // The account as this pass knows it, renewed by _rereadIfDue.
+            const pass = { ignored: userdata || new Map(), readAt, nextReadAt: readAt + REREAD_MS, counted: new Map() };
             let lastBeat = Date.now();
             let fails = 0;
+            // The cursor past a run of snapshot-path skips that count nothing,
+            // written once a second: thousands of writes would each fan out to
+            // every context. Lost on a hand-off, it only costs those skips again.
+            // A wishlisted or blue skip counts, so it writes at once.
+            let held = null;
+            let heldAt = 0;
+            const flush = async () => {
+                if (held == null) return;
+                const value = held;
+                held = null;
+                await this.store.setCursor(job.id, value, undefined, job);
+            };
 
             while (true) {
                 const queue = await this.store.getQueue();
@@ -768,9 +964,12 @@
                 // Removed, or removed and made again under its reused id (the
                 // gesture jobs): the next pass picks the new one at its own cursor.
                 if (!this.store.sameJob(cur, job) || !liveStatus(cur)) return;
-                await this._countOwned(queue, ignored, counted, listOf);
-                if (await this._preemptedBy(queue, cur)) return;
+                await this._countOwned(queue, pass.ignored, pass.counted, listOf);
                 if (!(await this.lease.holdsLock(job.curatorId, this.ownerId))) return;
+                if (await this._preemptedBy(queue, cur)) {
+                    await flush();
+                    return;
+                }
 
                 // On every path, not only after a POST: a long run of dedupe skips
                 // would otherwise outlive the lease TTL.
@@ -778,23 +977,9 @@
                     await this.lease.renewLock(job.curatorId, this.ownerId, job.id);
                     lastBeat = Date.now();
                 }
+                await this._rereadIfDue(pass, jobPolicy);
 
-                // A long pass goes by what the account says now. A read that fails
-                // leaves the last good one in place, and is not asked again at once.
-                // So does an empty one where that would skip every entry left
-                // (policy.needsRead): no session is confirmed here, as at the start.
-                if (jobPolicy.readsUserdata && Date.now() >= nextReadAt) {
-                    const at = Date.now();
-                    nextReadAt = at + REREAD_MS;
-                    const again = await this.fetchUserdata().catch(() => null);
-                    if (again && (again.size > 0 || !jobPolicy.needsRead)) {
-                        ignored = again;
-                        readAt = at;
-                        counted.clear();   // the owned counts go by this read too
-                    }
-                }
-
-                const cursor = await this._cursorOf(cur);
+                const cursor = held != null ? held : await this._cursorOf(cur);
                 const appids = await listOf(cur);
                 // A list gone from under its record has nothing left to send.
                 if (!appids) {
@@ -802,11 +987,9 @@
                     return;
                 }
                 if (cursor >= appids.length) {
-                    // Kept if a gesture appended meanwhile: loop on and drain it.
-                    if (!(await this.store.removeIfDrained(job.id, cursor, job))) continue;
-                    await this._policyOf(cur).onFinished(this, cur);
-                    await this.store.signalCompleted();
-                    return;
+                    await flush();
+                    if (await this._finish(job, cur, cursor, pass.ignored)) return;
+                    continue;   // a gesture appended meanwhile: drain it
                 }
 
                 let entry = this._entryAt(cur, appids, cursor);
@@ -814,17 +997,21 @@
                 // the cursor write need not read the queue again. After a POST it
                 // must: a remove can land during the request.
                 const advance = async (snapshot) => {
+                    held = null;
                     await this.store.setCursor(job.id, cursor + 1, snapshot, job);
                     fails = 0;
                 };
 
                 // Skips are not paced by the gate: a mostly-ignored list runs
                 // through them back to back.
-                const skip = await this._skipReason(entry, ignored, readAt);
+                const skip = await this._skipReason(entry, pass.ignored, pass.readAt);
                 // The cursor stays: the next pass reads userdata again.
-                if (skip === 'unread') return this._readFailed();
+                if (skip === 'unread') {
+                    await flush();
+                    return this._readFailed();
+                }
                 if (skip) {
-                    if (skip === 'wishlisted') await this.store.bumpWishlisted(cur.id);
+                    await this._noteSkip(cur, entry, skip);
                     // What the cursor write must not do is outlive its job. A
                     // Remove landing between the queue read and setCursor takes
                     // the job AND its cursor key; the stale snapshot still lists
@@ -842,9 +1029,17 @@
                     // read and the cursor write (policy.freshCursor). What keeps the
                     // snapshot is the curator run — hundreds of dedupe skips back to
                     // back, the case the snapshot is there for.
+                    if (!entry.policy.freshCursor && skip !== 'wishlisted' && skip !== 'blue') {
+                        if (held == null) heldAt = Date.now();
+                        held = cursor + 1;
+                        fails = 0;
+                        if (Date.now() - heldAt >= HELD_CURSOR_MS) await flush();
+                        continue;
+                    }
                     await advance(entry.policy.freshCursor ? undefined : queue);
                     continue;
                 }
+                await flush();
 
                 // Rollbacks spend the same budget: same endpoint. A stop verdict
                 // leaves the cursor where it is. A gesture job is the user's own
@@ -867,7 +1062,7 @@
                 // wait wins over this rollback or automated ignore. The log was read
                 // since the queue snapshot, so the cursor write reads the queue
                 // again (see the skips).
-                if (await entry.policy.superseded(this, entry, readAt)) {
+                if (await entry.policy.superseded(this, entry, pass.readAt)) {
                     await advance();
                     continue;
                 }
@@ -875,8 +1070,8 @@
 
                 // `prev` is read before _send's timer starts: a throw between the two
                 // would leave it renewing the lease for good.
-                const prev = await this._prevReason(entry.appid, ignored, readAt);
-                const verdict = await this._send(job, cur, entry, ignored, fails + 1, prev);
+                const prev = await this._prevReason(entry.appid, pass.ignored, pass.readAt);
+                const verdict = await this._send(job, cur, entry, pass.ignored, fails + 1, prev);
                 if (verdict === VERDICT.STOP) return VERDICT.STOP;
                 if (verdict === VERDICT.RETRY) {
                     fails += 1;

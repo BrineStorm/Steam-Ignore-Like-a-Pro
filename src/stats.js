@@ -137,9 +137,11 @@
         preset: (job) => ({ name: String(job.presetKey || ''), source: SOURCE.PRESET, presetKey: String(job.presetKey || '') }),
         bundle(job) {
             // `bundle` is the store path the popup opens, kept only in its known shape.
-            const m = String(job.curatorId || '').match(/^(bundle|sub)_(\d+)$/);
+            // A game's DLCs from its DLC's page (`dlcs`) open the game.
+            const m = String(job.curatorId || '').match(/^(bundle|sub|dlcs)_(\d+)$/);
             const entry = { name: String(job.curatorName || ''), source: SOURCE.BUNDLE };
-            if (m) entry.bundle = m[1] + '/' + m[2];
+            if (m) entry.bundle = (m[1] === 'dlcs' ? 'app' : m[1]) + '/' + m[2];
+            if (m && m[1] === 'dlcs') entry.dlcs = true;
             return entry;
         },
         undo(job) {

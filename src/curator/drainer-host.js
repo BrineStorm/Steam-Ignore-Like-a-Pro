@@ -42,7 +42,9 @@
             dropCount: () => I.dropIgnoredCount(),
             recordTotal: (size) => I.recordIgnoredTotal(size),
         },
-        log: I.IgnoreLog.drainerHooks()
+        log: I.IgnoreLog.drainerHooks(),
+        dlc: I.Dlc,
+        afterFinished: () => { I.AiMax.feed(); I.PresetRun.feedAuto(); }
     });
     I.Curator.drainer = drainer;
 
@@ -54,9 +56,12 @@
         if (touched) drainer.kick();
     });
 
+    // MAX's next AI list and the next ⟳ list (src/preset-run.js), also after
+    // an update that changed the lists.
+    const boot = () => { drainer.kick(); I.AiMax.feed(); I.PresetRun.feedAuto(); };
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => drainer.kick());
+        document.addEventListener('DOMContentLoaded', boot);
     } else {
-        drainer.kick();
+        boot();
     }
 })();

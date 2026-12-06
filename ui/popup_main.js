@@ -11,8 +11,9 @@
 
     // Master toggle off, for every direct child of `parent` the markup does not
     // mark `data-master-exempt`. What survives a disabled extension: the tab
-    // line and its panel, so staged work can still be dropped, the surface
-    // picker is in reach and the language can change. Only the lists button
+    // line and its panel, so staged work can still be dropped, and the settings
+    // screen, so the surface picker is in reach and the language can change
+    // (#settings-layer sits outside #ui-wrapper). Only the lists button
     // goes dead (ListPanes.setMasterOff).
     // The dim goes per level, never on an ancestor: an ancestor's filter/opacity
     // can't be undone inside it, and nested opacity compounds.
@@ -239,8 +240,8 @@
     // (through IgnoreLog).
 
     // Settings a store page keeps for itself: no panel shows them, and the shot
-    // count moves with every game shot.
-    const NOT_SHOWN = new Set([K.AI_SHOT_COUNT, K.AI_NOTE_COLLAPSED]);
+    // count moves with every game shot. Snow renders itself (ui/snow.js).
+    const NOT_SHOWN = new Set([K.AI_SHOT_COUNT, K.AI_NOTE_COLLAPSED, K.SNOW]);
     // What the popup renders besides the queue: settings, surface, stats.
     const uiKeys = () => Object.values(K).filter(k => !NOT_SHOWN.has(k)).concat(window.ILAP.Surface.KEY,
         [window.ILAP.StatsLogic.COUNT_KEY, window.ILAP.StatsLogic.TOTAL_KEY,
@@ -280,27 +281,43 @@
         const Marks = window.ILAP.Curator.DoneMarks;
         const Stats = window.ILAP.StatsLogic;
         const Creators = window.ILAP.Creators;
-        // A language picked in the language tab folds it.
-        const settings = window.ILAP_Settings.create(root, { applyMasterInert, foldLang: () => tabs.select(null) });
+        const settings = window.ILAP_Settings.create(root, { applyMasterInert });
+        window.ILAP_Snow.attach(root);
         // In the toolbar popup the lists drop down under the tab line where a
         // tab's pane opens, so the two take turns there, the one coming in
         // taking over the other's height (one move of the window).
         const dropDown = root === document;
-        // Settings and the language grid render lazily, as their tabs open.
+        // The dots on the menus an update brought something new into.
+        const news = window.ILAP_News.create(root);
         const tabs = window.ILAP_Tabs.create(root, {
-            onOpen: (name) => {
-                return name === 'settings' ? settings.init()
-                    : name === 'lang' ? settings.renderLang() : null;
-            },
             takeOver: () => dropDown ? presets.foldNow() : 0,
-            // An AI level moved with no tick is dropped as its tab shuts.
-            onLeave: (name) => { if (name === 'ai') aiTab.dropDraft(); },
+            // The Tags tab opens once its pane is filled (its tags' names are a read).
+            onOpen: (name) => {
+                news.open(name);
+                return name === 'tags' ? tagsRendered : undefined;
+            },
+            // An AI level or the Tags tab's High with no tick is dropped as its tab shuts.
+            onLeave: (name) => {
+                if (name === 'ai') aiTab.dropDraft();
+                if (name === 'tags') tagsTab.dropDraft();
+                news.close(name);
+            },
+        });
+        // The settings screen and its language grid render as the gear slides it in.
+        const settingsView = window.ILAP_Tabs.settings(root, {
+            onOpen: () => {
+                news.open('gear');
+                settings.renderLang();
+                return Promise.resolve(settings.init()).finally(() => news.paint());
+            },
+            onClose: () => news.close('gear'),
         });
         // The queue unrolls over whatever is out (a tab, in the toolbar popup
         // the lists). In the toolbar popup it shuts at a click on any button
         // of the tab line. In the widget it stays out: the lists' window moves
         // down out from under it, the lists button opens it under the queue,
-        // and a tab of the line shuts the lists.
+        // and a tab of the line shuts the lists. The gear shuts the lists in
+        // both, as the settings screen takes the whole panel.
         const Filters = window.ILAP_Filters;
         const queue = window.ILAP_Queue.create(root, {
             store: pick(Store, ['QUEUE_KEY', 'SW_HALT_KEY', 'removeJob', 'updateJob']),
@@ -315,6 +332,7 @@
             presetLabel: window.ILAP_Presets.label,
             // Only the on-page widget can be on a curator's page.
             currentCurator: () => Filters.curatorIdFromPath(location.pathname),
+            stopAuto: (key) => Marks.setAuto(key, false),
             onToggle: () => presets.follow(),
         });
         const tabline = root.getElementById('tabline');
@@ -322,15 +340,18 @@
             const tab = e.isTrusted && e.target.closest('.tab');
             if (!tab) return;
             if (dropDown) queue.toggle(false);
-            else if (tab.id !== 'lists-btn') presets.toggle(false);
+            if (tab.id === 'settings-btn' || (!dropDown && tab.id !== 'lists-btn')) presets.toggle(false);
         });
         // A + in the lists flies the list into the job count on the queue's
         // icon, which holds its old number until it lands.
         const presets = window.ILAP_Presets.create(root, {
-            store: pick(Store, ['getQueue', 'stagePreset']),
-            marks: pick(Marks, ['presetMarks', 'markPresetSeen']),
+            store: pick(Store, ['getQueue']),
+            marks: pick(Marks, ['presetMarks', 'seenMark', 'markListsSeen', 'autoLists', 'setAuto']),
+            stage: (key) => window.ILAP.PresetRun.stage(key),
             loadPresets: () => window.ILAP.loadPresets(),
             aiGames: (data, keep) => window.ILAP.aiGames(data, keep),
+            listGames: (data, key, keep) => window.ILAP.listGames(data, key, keep),
+            aiDoneRevs: (data, keep) => window.ILAP.aiDoneRevs(data, keep),
             holdCount: () => queue.holdCount(),
             flyToQueue: (row, from) => queue.flyIn(row, from),
             queueFoot: () => queue.foot(),
@@ -340,17 +361,30 @@
                 return tabs.foldNow();
             },
         });
+        presets.syncDot().catch(() => {});
+        // A list whose ⟳ is on and that an update changed goes into an idle
+        // queue (src/preset-run.js), and MAX's next AI list into the queue,
+        // with the popup as with a store tab.
+        window.ILAP.PresetRun.feedAuto();
+        window.ILAP.AiMax.feed();
         // The AI tab. Its boxes as stored set what the AI lists count and queue.
         const aiTab = window.ILAP_AiTab.create(root, {
             onKeep: (keep) => presets.setKeep(keep),
+            feedMax: () => window.ILAP.AiMax.feed(),
+            dropMax: () => window.ILAP.AiMax.drop(),
             // Rebuilt in a new language: the tab panel follows its height.
             resizePane: (mutate) => tabs.resize(mutate),
         });
+        // The Tags tab: the level and the tags store pages act on.
+        const tagsTab = window.ILAP_TagsTab.create(root, { resizePane: (mutate) => tabs.resize(mutate) });
+        let tagsRendered = Promise.resolve();
         // The extension's state reaches the lists button before the rest renders.
         const renderBasic = (data) => {
             presets.setMasterOff(!Settings.isOn(data[K.MASTER]));
             updateBasicUI(root, data);
             aiTab.render(data);
+            tagsRendered = tagsTab.render(data);
+            news.render(data[window.ILAP.News.KEY]);
         };
         const undoService = new window.ILAP.UndoService({ store: Store, log: Log, maxJobs: Store.MAX_JOBS });
         // A rollback staged from the undo menu flies into the job count too.
@@ -417,16 +451,18 @@
             renderUndo();
             if (langChanged) {
                 tabs.relabel();
+                settingsView.relabel();
                 if (presets.isOpen) presets.refresh().catch(() => {});
             }
             renderBasic(current);
             // Reflect external setting changes (e.g. EQ "Disable" → q_master=false)
             // onto the open settings panel. Value-only, preserves CSS transitions.
             settings.syncValues(current);
-            if (langChanged && settings.relabel) settings.relabel(current);
+            // Its rows come back new, their news dots with them.
+            if (langChanged && settings.relabel) { settings.relabel(current); news.paint(); }
         };
 
-        const readAll = (cb) => readQueueSnapshot(uiKeys(), cb);
+        const readAll = (cb) => readQueueSnapshot(uiKeys().concat(window.ILAP.News.KEY), cb);
 
         // Settles once the first render has landed: the UI keys, the undo button
         // (the ignore log is its own read) and the tab that was open last, with
@@ -439,7 +475,10 @@
             if (res[K.LANG]) window.ILAP.i18n.setLang(res[K.LANG]);
 
             const icon = root.getElementById('ilap-header-icon');
-            if (icon) icon.src = chrome.runtime.getURL('assets/icons/icon48.png');
+            if (icon) {
+                icon.src = chrome.runtime.getURL('assets/icons/icon128.png');
+                window.ILAP_IconSpin.add(icon);
+            }
 
             tabs.relabel();
             renderBasic(res);
@@ -454,7 +493,7 @@
             // Nothing here dispatches `change` at this checkbox.
             root.getElementById('master-toggle').addEventListener('change', (e) => {
                 if (!e.isTrusted) return;
-                chrome.storage.local.set({ [K.MASTER]: e.target.checked });
+                chrome.storage.local.set({ [K.MASTER]: e.target.checked }, () => void chrome.runtime.lastError);
             });
 
             const rootEl = root.getElementById('popup-root');
@@ -463,27 +502,36 @@
 
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area !== 'local') return;
+            // Cheap, and a closed widget panel opens with the dots right.
+            if (changes[window.ILAP.News.KEY]) news.render(changes[window.ILAP.News.KEY].newValue);
             // A closed widget panel renders nothing; show() catches up on open.
             if (!isVisible()) {
                 stale = true;
                 if (changes[K.LANG]) staleLang = true;
                 return;
             }
-            // Three paths, by what a key feeds. A key none of them names (the
+            // Four paths, by what a key feeds. A key none of them names (the
             // gate's stamps, the widget's own state, the MI pulses) renders nothing.
-            //  - settings, surface, history: the whole popup;
+            //  - settings, surface: the whole popup;
+            //  - the history: its box alone;
             //  - the queue and its drain progress, and the total: the queue applet
             //    and the count only — rebuilding every other panel's markup for a
             //    moving number is pure waste;
             //  - the ignore log: the undo applet, throttled.
-            // Apart from those, the queue, the lists' done marks and their
-            // dismissed dots redraw an open lists drawer.
+            // Apart from those, the queue, the lists' done marks, their ⟳ and
+            // their seen dots redraw an open lists drawer, or the lists button's
+            // dot. A seen set this surface wrote itself comes back unchanged.
             const keys = Object.keys(changes || {});
-            if (presets.isOpen && keys.some(k => k === Store.QUEUE_KEY
-                || k.indexOf(Marks.PRESET_DONE_PREFIX) === 0 || k.indexOf(Marks.PRESET_SEEN_PREFIX) === 0)) {
-                presets.refresh().catch((e) => console.warn('[ILAP] built-in lists unavailable:', e));
+            const seenScope = (k) => k.indexOf(Marks.LISTS_SEEN_PREFIX) === 0 ? k.slice(Marks.LISTS_SEEN_PREFIX.length) : null;
+            if (keys.some(k => k === Store.QUEUE_KEY || k.indexOf(Marks.PRESET_DONE_PREFIX) === 0
+                || k.indexOf(Marks.PRESET_AUTO_PREFIX) === 0
+                || (seenScope(k) !== null && !presets.knowsSeen(seenScope(k), changes[k].newValue)))) {
+                presets.syncDot().catch((e) => console.warn('[ILAP] built-in lists unavailable:', e));
             }
-            const fullKeys = uiKeys().filter(k => k !== Stats.COUNT_KEY && k !== Stats.TOTAL_KEY);
+            // The history moves with every game shot, a mass ignore's POSTs
+            // among them: it redraws the history box alone.
+            const historyKeys = [Stats.HISTORY_KEY, Stats.LAST_KEY];
+            const fullKeys = uiKeys().filter(k => k !== Stats.COUNT_KEY && k !== Stats.TOTAL_KEY && !historyKeys.includes(k));
             const isQueueKey = (k) => k === Store.QUEUE_KEY
                 || k === Store.PULSE_KEY
                 || k === Store.SW_HALT_KEY
@@ -502,6 +550,11 @@
                 readAll((current) => renderAll(current, !!changes[K.LANG]));
                 return;
             }
+            if (keys.some(k => historyKeys.includes(k))) {
+                chrome.storage.local.get(historyKeys, (data) => {
+                    if (!chrome.runtime.lastError) window.ILAP_History.render(root, data || {});
+                });
+            }
             // The creators tab follows the mirror and the creator job.
             if (keys.some(k => Log.isLogKey(k) || k === Creators.MIRROR_KEY || k === Store.QUEUE_KEY
                 || k === Store.CURSOR_PREFIX + Store.CREATOR_JOB_ID)) renderUndoSoon();
@@ -519,8 +572,14 @@
             else renderQueueNow();
         });
 
+        // The widget panel's first show is its first reveal: the menu restored
+        // open is seen in it, so its dots stay.
+        let revealed = false;
         return {
             ready,
+            // A click on a queued card (src/toast.js): the queue out, once the
+            // panel is drawn.
+            openQueue: () => ready.then(() => queue.toggle(true)),
             // The widget panel opened: render whatever changed while it was closed.
             show() {
                 // A page click hides the panel without reaching the dropdowns'
@@ -530,8 +589,13 @@
                 // The queue and the lists, too: a click elsewhere on the page shuts them.
                 queue.shutNow();
                 presets.foldNow();
-                // The panel shut over an AI level moved with no tick: dropped too.
+                undo.shut();
+                // The panel shut over a level with no tick: dropped too.
                 aiTab.dropDraft();
+                tagsTab.dropDraft();
+                // And over a menu with news: its dots are gone.
+                if (revealed) news.closeAll();
+                revealed = true;
                 if (!stale) return;
                 const langChanged = staleLang;
                 stale = staleLang = false;
@@ -548,7 +612,7 @@
     function renderPopupStub(mount) {
         mount.innerHTML = `
             <div id="ilap-popup-stub">
-                <img src="${chrome.runtime.getURL('assets/icons/icon48.png')}" alt="">
+                <img src="${chrome.runtime.getURL('assets/icons/icon128.png')}" alt="">
                 <p id="ilap-stub-msg" data-i18n="popup_stub_message"></p>
                 <div id="ilap-stub-progress" hidden>
                     <span id="ilap-stub-progress-text"></span>
@@ -559,6 +623,7 @@
                 </span>
             </div>`;
         if (window.ILAP && window.ILAP.i18n) window.ILAP.i18n.applyDom(mount);
+        window.ILAP_IconSpin.add(mount.querySelector('#ilap-popup-stub img'));
 
         const btn = mount.querySelector('#ilap-stub-switch');
         btn.addEventListener('click', () => {
@@ -626,7 +691,14 @@
             const mode = Surface.resolve(res[Surface.KEY], navigator.userAgent);
             if (mode === 'popup') {
                 mount.innerHTML = window.ILAP_PopupMarkup;
-                initPopup(document);
+                const popup = initPopup(document);
+                // Opened by a click on a queued card (src/queue-opener.js): the queue out.
+                const OPEN_KEY = 'ilap_open_queue';
+                chrome.storage.session.get(OPEN_KEY).then((s) => {
+                    if (!s[OPEN_KEY]) return;
+                    chrome.storage.session.remove(OPEN_KEY).catch(() => {});
+                    if (Date.now() - s[OPEN_KEY] < 10000) popup.openQueue();
+                }, () => {});
                 // One-shot post-update welcome (armed by src/migrate.js on the
                 // popup-migration update only): a 5 s gold wash over the popup.
                 if (res.ilap_update_glow) {

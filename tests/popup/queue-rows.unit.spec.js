@@ -18,6 +18,7 @@ function loadRows(over) {
     loadSettingsSchema(sandbox);
     run('src/curator/lease.js');
     run('src/curator/store.js');
+    run('src/curator/picks.js');
     run('src/curator/filters.js');
     run('ui/icons.js');
     const W = sandbox.window;
@@ -104,6 +105,22 @@ test.describe('Queue rows — what a job says (unit)', () => {
         expect(parts({ type: 'creator' }).glyph).toContain('queue-job-glyph');
         expect(parts({ type: 'undo' }).nameBox).toContain('undo_job_name');
         expect(parts({ type: 'undo', scope: { n: 3, unit: 'h' } }).nameBox).toContain('undo_job_hours');
+        expect(parts({ type: 'dlc', dlcOf: '10' }).nameBox).toMatch(/dlc_job_name.*Rec/);
+        expect(parts({ type: 'dlcundo', dlcOf: '10' }).nameBox).toMatch(/dlcundo_job_name.*Rec/);
+        expect(parts({ type: 'dlc', dlcOf: '10', curatorName: '' }).nameBox).toContain('#10');
+    });
+
+    test('a page button\'s job names its pick and the game, cut short in the row and whole in the tip', () => {
+        const { rows } = loadRows();
+        const long = 'A'.repeat(60);
+        const box = rows.parts({ id: 'x', type: 'bundle', curatorId: 'dlcs_10', curatorName: long, pick: 'dlc' }, state()).nameBox;
+        const [row, tip] = box.split('queue-name-full');
+        expect(row).toContain('pick_job_name');
+        expect(row).toContain('A'.repeat(39) + '…');
+        expect(row).not.toContain('A'.repeat(40));
+        expect(tip).toContain(long);
+        // A stored pick this build does not know falls back to the job's name.
+        expect(rows.parts({ id: 'x', type: 'bundle', curatorName: 'Pack', pick: 'toString' }, state()).nameBox).toContain('Pack');
     });
 
     test('a job type this build does not know keeps its record\'s name, with no prototype hit', () => {
@@ -157,6 +174,18 @@ test.describe('Queue rows — what a job says (unit)', () => {
         expect(asking).toContain('data-act="confirm"');
         expect(asking).toContain('data-act="cancel"');
         expect(asking).not.toContain('data-act="remove"');
+    });
+
+    test('a job the Max AI level queued has its Remove locked, named how to remove it, with no browser title', () => {
+        const { rows } = loadRows();
+        const job = { id: 'a', type: 'preset', presetKey: 'ai_2026', curatorId: 'preset_ai_2026', byMax: true };
+        const del = /<button[^>]*data-act="remove"[^>]*>/.exec(rows.parts(job, state()).actions)[0];
+        expect(del).toContain('aria-disabled="true"');
+        expect(del).toContain('aria-label="queue_max_locked: ');
+        expect(del).not.toContain('title=');
+        const plain = /<button[^>]*data-act="remove"[^>]*>/.exec(rows.parts(Object.assign({}, job, { byMax: undefined }), state()).actions)[0];
+        expect(plain).not.toContain('aria-disabled');
+        expect(plain).toContain('title="queue_remove"');
     });
 
     test('with the extension off only Remove stays live', () => {

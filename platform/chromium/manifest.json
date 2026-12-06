@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extNameChrome__",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "icons": {
@@ -37,6 +37,9 @@
         "src/presets.js",
         "src/ai-disclosure.js",
         "src/settings-schema.js",
+        "src/news.js",
+        "src/tag-catalog.js",
+        "src/page-tags.js",
         "src/queue-common/steam-palette.js",
         "src/stats.js",
         "src/steam-net.js",
@@ -55,7 +58,11 @@
         "src/queue-common/automation-notice.js",
         "src/curator/lease.js",
         "src/curator/store.js",
+        "src/curator/picks.js",
+        "src/dlc.js",
         "src/curator/done-marks.js",
+        "src/preset-run.js",
+        "src/ai-max.js",
         "src/sw-handoff.js",
 
         "src/manual-ignore/config.js",
@@ -69,6 +76,7 @@
         "src/manual-ignore/marks.js",
         "src/manual-ignore/shot.js",
         "src/manual-ignore/ai-browse.js",
+        "src/manual-ignore/tag-games.js",
         "src/manual-ignore/ai-page.js",
         "src/manual-ignore/ignore-manager.js",
         "src/manual-ignore/main.js",
@@ -91,6 +99,7 @@
         "src/curator/button-style.js",
         "src/curator/menu.js",
         "src/curator/main.js",
+        "src/manual-ignore/pack-button.js",
         "src/curator/drainer.js",
         "src/curator/drainer-host.js",
         "src/undo-service.js",
@@ -98,22 +107,27 @@
         "ui/popup_markup.js",
         "ui/popup_settings.js",
         "ui/popup_tabs.js",
+        "ui/popup_news.js",
         "ui/popup_presets.js",
         "ui/popup_ai.js",
+        "ui/popup_tags.js",
         "ui/popup_queue_rows.js",
         "ui/popup_queue.js",
         "ui/popup_undo.js",
         "ui/popup_history.js",
+        "ui/icon-spin.js",
+        "ui/snow.js",
         "ui/popup_main.js",
         "src/widget/main.js",
-        "src/manual-ignore/list-frame.js"
+        "src/manual-ignore/list-frame.js",
+        "src/undo-page.js"
       ],
       "css": ["styles/styles.css"]
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["assets/icons/icon16.png", "assets/icons/icon48.png", "ui/popup.css", "data/presets.json"],
+      "resources": ["assets/icons/icon16.png", "assets/icons/icon48.png", "assets/icons/icon128.png", "assets/icons/icon-spin.webp", "ui/popup.css", "data/presets.json", "data/dlc.json", "data/steam-tags.json"],
       "matches": ["https://store.steampowered.com/*"]
     }
   ]

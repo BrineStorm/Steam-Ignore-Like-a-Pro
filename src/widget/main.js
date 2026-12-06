@@ -182,6 +182,15 @@
         .ilap-push img { width: 22px; height: 22px; border-radius: 4px; display: block; flex-shrink: 0; }
         .ilap-chevron.pulse { animation: ilap-launcher-pulse .9s ease-in-out 1; }
         .ilap-chevron svg { display: block; pointer-events: none; opacity: .8; transition: opacity .15s ease; }
+        /* A menu inside has something new since an update (src/news.js): the
+           panel's blue dot on the chevron's top corner. None on the popup
+           mode's ghost, where the toolbar icon's badge stands for it. */
+        .ilap-news-dot {
+            position: absolute; top: -3px; left: -3px; width: 7px; height: 7px;
+            border-radius: 50%; background: ${SPARED}; pointer-events: none;
+            opacity: 0; transform: scale(0); transition: opacity .2s ease, transform .25s ease;
+        }
+        .ilap-chevron.news:not(.ghost) .ilap-news-dot { opacity: 1; transform: none; }
         /* Mini pushpin badge sitting as a small rounded square ABOVE the launcher,
            flush to its right edge, just clear of the launcher's top. Contourless.
            Revealed by a direct hover, or by holding the pointer on the launcher
@@ -227,7 +236,8 @@
             100% { border-color: ${SPARED_DIM}; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
         }
         .ilap-launcher.pulse { animation: ilap-launcher-pulse .9s ease-in-out 1; }
-        .ilap-launcher img { width: 26px; height: 26px; border-radius: 5px; display: block; pointer-events: none; }
+        /* The icon fills the launcher up to its outline. */
+        .ilap-launcher img { width: 100%; height: 100%; border-radius: 7px; display: block; pointer-events: none; }
         .ilap-panel { display: none; position: absolute; top: ${ICON + 8}px; right: 0; transition: opacity .2s ease; }
         .ilap-panel.open { display: block; }
         /* Closing: the panel fades out over .2 s and only then goes (reveal).
@@ -244,6 +254,10 @@
             outline: none; border: 1px solid ${SPARED}; border-radius: 10px;
             max-height: calc(100vh - ${TOP + ICON + 8 + 12}px); overflow-y: auto;
         }
+        /* The settings screen: the panel is as tall as the screen
+           (SettingsView, ui/popup_tabs.js) up to the same cap, scrolls on a
+           window shorter than that, and clips while it moves. */
+        .ilap-panel #popup-root.set-on { overflow: hidden; }
         /* The lists, the queue's twin (popup.css #queue-drawer): a window of
            its own out of the flow, framed all round, its right edge on the
            panel's left one and its foot on the tab line, or under it for rows
@@ -308,6 +322,7 @@
         // a forged click paints, it does not act. Keep that true when adding a
         // control here; the claim is only worth making if it holds for all of them.
         const shadow = host.attachShadow({ mode: 'open' });
+        window.ILAP_Snow.markHost(host); // the launcher's snow cap (ui/snow.js)
 
         const sheet = document.createElement('link');
         sheet.rel = 'stylesheet';
@@ -323,8 +338,9 @@
         launcher.className = 'ilap-launcher';
         launcher.setAttribute('aria-label', 'Steam Ignore Like a Pro');
         launcher.setAttribute('aria-expanded', 'false');
-        launcher.innerHTML = `<img src="${chrome.runtime.getURL('assets/icons/icon48.png')}" alt="">`;
+        launcher.innerHTML = `<img src="${chrome.runtime.getURL('assets/icons/icon128.png')}" alt="">`;
         shadow.appendChild(launcher);
+        window.ILAP_IconSpin.add(launcher.querySelector('img'), 8000);
 
         // Our own "sign in" tooltip for the login-locked launcher (styled like the
         // chevron's), so a locked hover shows our strip instead of a native browser
@@ -349,7 +365,8 @@
             + ' 4.94 19c.68 0 1.32-.27 1.8-.75L9 16h6l2.25 2.25c.48.48 1.13.75 1.8.75'
             + ' 1.56 0 2.75-1.37 2.53-2.91zM11 11H9v2H8v-2H6v-1h2V8h1v2h2v1zm4-1c-.55'
             + ' 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2 3c-.55 0-1-.45-1-1s.45-1'
-            + ` 1-1 1 .45 1 1-.45 1-1 1z" fill="${LOGO_WHITE}"/></g></svg>`;
+            + ` 1-1 1 .45 1 1-.45 1-1 1z" fill="${LOGO_WHITE}"/></g></svg>`
+            + '<span class="ilap-news-dot" aria-hidden="true"></span>';
         shadow.appendChild(chevron);
 
         const chevronTip = document.createElement('div');
@@ -443,10 +460,12 @@
             panel.classList.toggle('open', open);
             launcher.classList.toggle('active', open); // keep the hover-style highlight while open
         };
-        // The fade out is over (or cut short): the panel goes.
+        // The fade out is over (or cut short): the panel goes. The capsules it
+        // covered are in view now, and High shoots them (manual-ignore main.js).
         const closed = (e) => {
             if (e.target === panel && e.propertyName === 'opacity' && !panel.classList.contains('open')) {
                 panel.classList.remove('closing');
+                document.dispatchEvent(new Event('ilap-panel-closed'));
             }
         };
         panel.addEventListener('transitionend', closed);
@@ -491,9 +510,11 @@
         // phase. Also collapse on a page mousedown, not just a click: an MI swipe is
         // a mousedown→drag→mouseup with NO trailing click, so a click-only handler
         // would let the user keep the panel open and watch the MI queue fill live —
-        // collapse it at the gesture's start (only real, trusted input).
+        // collapse it at the gesture's start (only real, trusted input). A queued
+        // card (src/toast.js) is no outside: its click opens the queue here.
         const collapseOnOutside = (e) => {
-            if (e.isTrusted && panel.classList.contains('open') && !host.contains(e.target)) setOpen(false);
+            if (e.isTrusted && panel.classList.contains('open') && !host.contains(e.target)
+                && !(e.target.closest && e.target.closest('.ilap-toast.queued'))) setOpen(false);
         };
         document.addEventListener('mousedown', collapseOnOutside, true);
         document.addEventListener('click', collapseOnOutside, true);
@@ -501,6 +522,11 @@
         return {
             applyState, setOpen, writeState,
             isOpen: () => panel.classList.contains('open'),
+            // The panel open (as it is, if it is) and its queue out.
+            showQueue: () => {
+                if (!panel.classList.contains('open')) setOpen(true);
+                popup.openQueue();
+            },
             isCollapsed: () => !ts,
             reset: () => { ts = 0; applyState(); }, // land collapsed (used by the surface restore)
             // Initial "stashed" look, set before the host enters the DOM (no flash).
@@ -807,6 +833,11 @@
 
         document.body.appendChild(els.host);
 
+        // The news dot (src/news.js) while any menu inside has one.
+        const News = window.ILAP.News;
+        const showNews = (seen) => els.chevron.classList.toggle('news', News.fresh(seen).length > 0);
+        chrome.storage.local.get(News.KEY, (d) => { if (!chrome.runtime.lastError) showNews(d[News.KEY]); });
+
         // Blink once whenever a curator queue job finishes — on whichever control is
         // visible (launcher, or the chevron while stashed). The drainer writes
         // ilap_curator_pulse on completion; onChanged fires in every tab.
@@ -820,6 +851,17 @@
             el.classList.add('pulse');
         };
 
+        // A click on a queued card (src/toast.js): where it opens the queue.
+        // The panel here, the toolbar popup on its surface, and nowhere while
+        // the panel is locked (signed out).
+        const queueOpener = () => (ctx.surface.isGhost() ? 'popup' : ctx.login.isLocked() ? '' : 'widget');
+        const openQueue = () => {
+            if (queueOpener() !== 'widget') return;
+            if (ctx.collapse.isCollapsed()) ctx.collapse.writeState(Date.now());
+            ctx.collapse.showQueue();
+        };
+        window.ILAP.Widget = { queueOpener, openQueue };
+
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area !== 'local') return;
             if (changes[window.ILAP.Curator.Store.PULSE_KEY]) blink();
@@ -830,6 +872,7 @@
             }
             if (changes[STATE_KEY]) ctx.collapse.mirror(changes[STATE_KEY].newValue || 0);
             if (changes[INTRO_KEY]) ctx.surface.mirrorIntro(changes[INTRO_KEY].newValue);
+            if (changes[News.KEY]) showNews(changes[News.KEY].newValue);
         });
 
         ctx.collapse.applyState(); // arm the idle timer if we mounted expanded

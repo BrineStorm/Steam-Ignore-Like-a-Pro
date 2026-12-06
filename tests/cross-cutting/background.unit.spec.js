@@ -105,9 +105,18 @@ function loadBackground(initial, opts) {
             runtime: {
                 onInstalled: { addListener: () => {} },
                 onStartup: { addListener: () => {} },
+                // A queued card's click (src/queue-opener.js).
+                onMessage: { addListener: () => {} },
+                getURL: (file) => 'chrome-extension://ilap/' + file,
             },
+            // The news badge (src/news-badge.js).
+            action: { setIcon: () => {} },
         },
         fetch: (url, options) => {
+            // The games' DLCs (src/dlc.js): none in this table.
+            if (url === 'chrome-extension://ilap/data/dlc.json') {
+                return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+            }
             if (url.startsWith(USERDATA_URL)) {
                 state.reads += 1;
                 if (state.userdataStatus) {
@@ -745,5 +754,47 @@ test.describe('SW drain host — a long undo job (unit)', () => {
         expect(rolledBack(env)).toEqual([...GAMES].reverse());
         expect(env.state.ignoredApps).toEqual({ 99: 0 });
         expect(live(env, '99')).toBe(true);
+    });
+});
+
+// Where the worker feeds MAX's next AI list (src/ai-max.js) and the next ⟳ list
+// (src/preset-run.js). Both feeds are swapped for spies that log their calls in
+// order, after the boot pass has fed them once.
+test.describe('SW drain host — the list feeds (unit)', () => {
+    async function spied(initial) {
+        const env = loadBackground({ ilap_master_enabled: true, ilap_sw_sid: 'sess-1', ...initial });
+        const calls = [];
+        env.ILAP.AiMax = { feed: () => { calls.push('ai'); } };
+        env.ILAP.PresetRun = { feedAuto: () => { calls.push('auto'); } };
+        await env.until(() => calls.length === 2);
+        expect(calls).toEqual(['ai', 'auto']);
+        await env.settle();
+        calls.length = 0;
+        return { env, calls };
+    }
+
+    test('a job run to its end feeds MAX, then the ⟳ lists', async () => {
+        const { env, calls } = await spied();
+        await env.write({ ilap_curator_queue: [job()] });
+        await env.until(() => (env.data().ilap_curator_queue || []).length === 0, 15000);
+        await env.until(() => calls.includes('ai'));
+        // Only the end of the job feeds MAX here, and the ⟳ feed follows it at once.
+        expect(calls.filter((c) => c === 'ai')).toHaveLength(1);
+        expect(calls[calls.indexOf('ai') + 1]).toBe('auto');
+    });
+
+    test('a queue write feeds the ⟳ lists, a master write feeds both, and another key feeds neither', async () => {
+        const { env, calls } = await spied();
+        await env.write({ ilap_curator_queue: [] });
+        await env.settle();
+        expect(calls).toEqual(['auto']);
+        calls.length = 0;
+        await env.write({ ilap_master_enabled: false });
+        await env.settle();
+        expect(calls).toEqual(['auto', 'ai']);
+        calls.length = 0;
+        await env.write({ ilap_ai_level: 4 });
+        await env.settle();
+        expect(calls).toEqual([]);
     });
 });

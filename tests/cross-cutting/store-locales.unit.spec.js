@@ -18,7 +18,7 @@ const CHROME_NAME_MAX = 75;   // CWS: extNameChrome (Chromium build)
 const SUMMARY_MAX = 132;      // CWS (AMO allows 250)
 const NAME_KEY = { chromium: 'extNameChrome', firefox: 'extName' };
 
-const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8').replace(/^﻿/, ''));
+const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
 
 function uiLanguages() {
     const sandbox = { window: {} };

@@ -266,12 +266,14 @@ test.describe('ignore-rate gate (unit)', () => {
         expect(await out.Gate.reserve()).toEqual({ ok: false, reason: 'no-session' });
     });
 
-    test('lastSlotAt: the stored slot, or 0 when absent, corrupt or implausibly far ahead', async () => {
+    test('lastSlotAt: the last POST slot, or 0 when absent, corrupt or implausibly far ahead', async () => {
         const at = Date.now() - 5000;
-        expect(await loadGate({ ilap_ignore_gate: at }).Gate.lastSlotAt()).toBe(at);
+        expect(await loadGate({ ilap_ignore_gate_post: at }).Gate.lastSlotAt()).toBe(at);
         expect(await loadGate({}).Gate.lastSlotAt()).toBe(0);
-        expect(await loadGate({ ilap_ignore_gate: '123' }).Gate.lastSlotAt()).toBe(0);
-        expect(await loadGate({ ilap_ignore_gate: Date.now() + 10 * 60 * 60 * 1000 }).Gate.lastSlotAt()).toBe(0);
+        expect(await loadGate({ ilap_ignore_gate_post: '123' }).Gate.lastSlotAt()).toBe(0);
+        expect(await loadGate({ ilap_ignore_gate_post: Date.now() + 10 * 60 * 60 * 1000 }).Gate.lastSlotAt()).toBe(0);
+        // A paced read's slot is no POST.
+        expect(await loadGate({ ilap_ignore_gate: at }).Gate.lastSlotAt()).toBe(0);
     });
 
     test('a granted reservation records the slot and returns ok', async () => {
@@ -281,6 +283,7 @@ test.describe('ignore-rate gate (unit)', () => {
         expect(r).toEqual({ ok: true });
         expect(typeof data().ilap_ignore_gate).toBe('number');
         expect(data().ilap_ignore_gate).toBeGreaterThanOrEqual(Date.now() - 50);
+        expect(await Gate.lastSlotAt()).toBe(data().ilap_ignore_gate);
     });
 
     test('consecutive reservations advance the shared slot by >= MIN_GAP', async () => {
@@ -376,7 +379,7 @@ test.describe('ignore-rate gate (unit)', () => {
             setThrows: () => { const b = boom; boom = false; return b; }
         });
         ILAP.getSessionID = () => 'sess';
-        await expect(Gate.reserve()).rejects.toThrow('boom');
+        await expect(Promise.resolve(Gate.reserve())).rejects.toThrow('boom');
         const r = await Gate.reserve();   // chain not wedged → this resolves normally
         expect(r).toEqual({ ok: true });
     });
@@ -385,7 +388,7 @@ test.describe('ignore-rate gate (unit)', () => {
         const { Gate, ILAP } = loadGate({});
         let calls = 0;
         ILAP.getSessionID = () => { calls++; if (calls === 1) throw new Error('boom'); return 'sess'; };
-        await expect(Gate.reserve()).rejects.toThrow('boom');
+        await expect(Promise.resolve(Gate.reserve())).rejects.toThrow('boom');
         expect(await Gate.reserve()).toEqual({ ok: true });
     });
 
@@ -398,6 +401,8 @@ test.describe('ignore-rate gate (unit)', () => {
         await Gate.paceRead();
         expect(Date.now()).toBeGreaterThanOrEqual(last + Gate.MIN_GAP - 5);
         expect(data().ilap_ignore_gate).toBe(last + Gate.MIN_GAP);
+        // No POST went out: a total read after it stays good.
+        expect(data().ilap_ignore_gate_post).toBeUndefined();
     });
 
     test('paceRead waits out an active 429 penalty', async () => {
@@ -480,14 +485,16 @@ test.describe('ignore-rate gate (unit)', () => {
         await Gate.noteNativeIgnore(200);
         expect(data().ilap_ignore_gate).toBeGreaterThanOrEqual(before);
         expect(data().ilap_ignore_gate).toBeLessThanOrEqual(Date.now());
+        expect(data().ilap_ignore_gate_post).toBe(data().ilap_ignore_gate);
         expect(data().ilap_ignore_gate_penalty).toBeUndefined();
     });
 
     test('noteNativeIgnore never moves a slot back', async () => {
         const ahead = Date.now() + 2000;
-        const { Gate, data } = loadGate({ ilap_ignore_gate: ahead });
+        const { Gate, data } = loadGate({ ilap_ignore_gate: ahead, ilap_ignore_gate_post: ahead });
         await Gate.noteNativeIgnore(200);
         expect(data().ilap_ignore_gate).toBe(ahead);
+        expect(data().ilap_ignore_gate_post).toBe(ahead);
     });
 
     test('a 429 on a native ignore escalates the shared penalty; status 0 does not', async () => {

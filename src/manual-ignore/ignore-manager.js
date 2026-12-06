@@ -27,11 +27,13 @@
             const adapters = {
                 badgeRenderer: ['render', 'unrender', 'syncPending', 'syncMasks'],
                 containerStrategies: ['findContainer'],
-                nameExtractor: ['get'],
+                // get(appid, el) → Promise<name>, appdetails when the page has
+                // none. peek(appid, el) → the page's name at once.
+                nameExtractor: ['get', 'peek'],
                 // The three mark models (marks.js).
-                badgeMarks: ['has', 'reason', 'queuedAt', 'isAuto', 'appids', 'add', 'delete', 'save'],
+                badgeMarks: ['has', 'reason', 'queuedAt', 'isAuto', 'autoKind', 'appids', 'add', 'delete', 'save'],
                 tintMarks: ['has', 'reason', 'greyed', 'claims', 'set', 'clear', 'noteUnignored', 'paint', 'hide'],
-                bundleMarks: ['has', 'list', 'set', 'paint', 'hide'],
+                bundleMarks: ['has', 'list', 'reason', 'games', 'set', 'paint', 'hide'],
             };
             for (const [name, fns] of Object.entries(adapters)) {
                 if (!deps[name] || !fns.every(fn => typeof deps[name][fn] === 'function')) {
@@ -41,7 +43,7 @@
             this.renderer = deps.badgeRenderer;
             this.strategies = deps.containerStrategies;
             this.enqueue = deps.enqueue;            // (appid, name, reason, ts) => Promise<{ kind }>
-            this.enqueueUndo = deps.enqueueUndo;    // (appid) => Promise<{ kind }>
+            this.enqueueUndo = deps.enqueueUndo;    // (appid, name) => Promise<{ kind }>
             this.cancelIgnore = deps.cancelIgnore;  // (appid, ts) => Promise<boolean>
             this.signalUnignored = deps.signalUnignored;  // (appid) => Promise<void>
             // (appid) => Promise<void>: the user un-ignored the game by hand,
@@ -76,16 +78,26 @@
             this._enqueueing = new Set();
         }
 
+        // A gesture processIgnoreRequest turns down before any wait: the game
+        // is badged or on its way, a finished bundle ignored it with the
+        // gesture's reason, or Steam greys it with that reason already. The
+        // gesture's trail is not drawn for it (main.js).
+        declines(intent) {
+            const { appid, reason, linkElement } = intent;
+            if (this.badges.has(appid) || this._enqueueing.has(appid)) return true;
+            if (this.bundles.reason(appid) === (reason || 0)) return true;
+            return !!this.tints.greyed(linkElement, appid) && this.tints.reason(appid) === reason;
+        }
+
         async processIgnoreRequest(intent) {
             const { appid, reason, linkElement } = intent;
 
-            if (this.badges.has(appid) || this._enqueueing.has(appid)) return;
+            if (this.declines(intent)) return;
 
             // Steam already greys this capsule out: the game is on the account's
             // list. The gesture then sets its reason, and Steam's flag takes the
             // gesture's colour instead of a badge of ours.
             const greyed = this.tints.greyed(linkElement, appid);
-            if (greyed && this.tints.reason(appid) === reason) return;
 
             this._enqueueing.add(appid);
             try {
@@ -138,12 +150,13 @@
             return this.badges.has(appid) || this._enqueueing.has(appid) || this.tints.claims(link, appid);
         }
 
-        // A game the browsing switch queued at `ts`, once its shot lands: badged
-        // as a swipe's, with the AI mark. A swipe made on it in the meantime
-        // keeps its own mark.
-        markAuto(appid, ts) {
+        // A game a browsing switch queued at `ts`, once its shot lands: badged
+        // as a swipe's, with the AI mark when `kind` is the AI tab's ('ai', the
+        // default) and none for the Tags tab's ('tag'). A swipe made on it in
+        // the meantime keeps its own mark.
+        markAuto(appid, ts, kind = 'ai') {
             if (this.badges.has(appid)) return;
-            this._badge(appid, 0, ts, true);
+            this._badge(appid, 0, ts, kind);
         }
 
         _badge(appid, reason, ts, auto) {
@@ -152,25 +165,27 @@
             this.refreshBadgesForGame(appid);
         }
 
-        // Un-ignore one game, through the same queue and gate. Only what this tab
-        // badged: BadgeMarks is the badge model.
+        // Un-ignore one game, through the same queue and gate. Only what has our
+        // badge: this tab's (BadgeMarks) or a finished bundle's game. True when
+        // it takes (a cancel or a queued rollback), for the gesture's trail (main.js).
         async processUnignoreRequest(intent) {
-            const { appid } = intent;
+            const { appid, linkElement } = intent;
 
-            if (!this.badges.has(appid)) return;     // nothing badged → nothing to undo
+            const mine = this.badges.has(appid);
+            if (!mine && this.bundles.reason(appid) === undefined) return;     // nothing badged → nothing to undo
             if (this.pending.has(appid)) return;     // already queued; re-gesturing is a no-op
 
             // Regret before the ignore was sent: cancel the queued entry instead
             // of queueing a rollback. Ahead of both gates below: the cooldown
             // brakes POST ping-pong and a cancel sends no POST, and cancelling
-            // needs no session.
-            if (await this.cancelIgnore(appid, this.badges.queuedAt(appid))) {
+            // needs no session. A bundle's game was sent long ago.
+            if (mine && await this.cancelIgnore(appid, this.badges.queuedAt(appid))) {
                 // Spared before the pulse, so no tab shoots it on the way.
                 await this.spare(appid);
                 // Through the pulse, not in place: another tab may have badged the
                 // same game, and this tab's own listener handles it on the way back.
                 await this.signalUnignored(appid);
-                return;
+                return true;
             }
 
             // From here it is a real remove=1 POST: the cooldown applies, silently.
@@ -180,7 +195,12 @@
             // Same logged-out gate as the ignore path.
             if (!(await this.isLoggedIn())) return;
 
-            const outcome = await this.enqueueUndo(appid);
+            // The name names the job of the game's DLCs, if they come off too:
+            // the page's, so the un-ignore waits on no lookup.
+            const containerObj = linkElement ? this.strategies.findContainer(linkElement) : null;
+            const name = linkElement
+                ? this.nameExtractor.peek(appid, containerObj ? containerObj.element : linkElement) : '';
+            const outcome = await this.enqueueUndo(appid, name);
             if (!outcome || outcome.kind !== 'added') {
                 if (outcome && outcome.kind === 'full') this.notifyUndoQueueFull();
                 return;
@@ -188,6 +208,7 @@
             this.pending.add(appid);
             this.syncPending();
             await this.spare(appid);
+            return true;
         }
 
         // A rollback was refused or its job removed: the badges are still true,
@@ -233,7 +254,7 @@
             // badge stays in the model for the re-enable.
             if (!this.isEnabled()) return;
             const reason = this.badges.reason(appid);
-            const auto = this.badges.isAuto(appid);
+            const auto = this.badges.autoKind(appid);
 
             const exact = new RegExp(`/app/${appid}(/|\\?|$)`);
             const candidates = document.querySelectorAll(`a[href*="/app/${appid}"]`);
@@ -243,9 +264,13 @@
             });
         }
 
-        // The finished bundles, as stored (ilap_ignored_bundles).
-        setBundleMarks(keys) {
-            this.bundles.set(keys);
+        // The finished bundles, as stored (ilap_ignored_bundles). A game no
+        // mark has any more loses the badge, unless this tab badged it too.
+        setBundleMarks(marks) {
+            for (const appid of this.bundles.set(marks)) {
+                this.pending.delete(appid);
+                if (!this.badges.has(appid)) this.renderer.unrender(appid);
+            }
             this.refreshAll();
         }
 
@@ -257,7 +282,8 @@
             // Guarded here rather than at the three call sites.
             if (!this.isEnabled()) return;
             this.bundles.paint(document);
-            if (this.badges.size === 0 && this.tints.size === 0) return;
+            const bundleGames = this.bundles.games().length > 0;
+            if (this.badges.size === 0 && this.tints.size === 0 && !bundleGames) return;
             // One document pass against the badges and the tints, not one per
             // appid: this runs on every mutation batch of the storefront.
             const links = document.querySelectorAll('a[href*="/app/"]');
@@ -265,15 +291,20 @@
                 const m = (link.getAttribute('href') || '').match(/\/app\/(\d+)([/?]|$)/);
                 if (!m) continue;
                 this.tints.paint(link, m[1]);
-                if (!this.badges.has(m[1])) continue;
-                this.renderer.render(link, m[1], this.badges.reason(m[1]), this.badges.isAuto(m[1]));
+                if (this.badges.has(m[1])) {
+                    this.renderer.render(link, m[1], this.badges.reason(m[1]), this.badges.autoKind(m[1]));
+                    continue;
+                }
+                // A finished bundle's game, where Steam does not grey it itself.
+                const reason = bundleGames ? this.bundles.reason(m[1]) : undefined;
+                if (reason !== undefined && !this.tints.claims(link, m[1])) this.renderer.render(link, m[1], reason);
             }
             // Badges Steam just rebuilt come back without their pending mark.
             if (this.pending.size) this.syncPending();
         }
 
         syncMasks() {
-            this.renderer.syncMasks(this.badges.appids().concat(this.bundles.list()));
+            this.renderer.syncMasks(this.badges.appids().concat(this.bundles.list(), this.bundles.games()));
         }
 
         // Master toggle off: unrender every mark this tab painted (badge, blur,

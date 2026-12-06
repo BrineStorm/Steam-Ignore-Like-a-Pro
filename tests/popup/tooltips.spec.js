@@ -2,7 +2,6 @@ const { test, expect } = require('../_fixtures.js');
 const {
     getExtensionId,
     setExtensionStorage,
-    getExtensionStorage,
     clearExtensionStorage,
     popupUrl,
 } = require('../_extension.js');
@@ -47,13 +46,18 @@ async function useLocale(page, context, code) {
 // Park the cursor in a corner that belongs to no tooltip trigger.
 const unhover = (page) => page.mouse.move(2, 2);
 
-// The settings tab and the subcategory open with a height motion: hover and
-// measure only once the row has stopped moving, or it slides out from under the
-// pointer and the panel stands shorter than it settles. A motion cut short (the
-// gear's hover growth, once the pointer leaves the tab) rejects its `finished`,
-// which is just as settled.
-const panelSettled = (page) => page.locator('#tab-panel').evaluate((el) =>
+// The settings screen slides in and follows its height with a motion: hover
+// and measure only once it has stopped moving, or the row slides out from under
+// the pointer. A motion cut short rejects its `finished`, which is just as settled.
+const panelSettled = (page) => page.locator('#popup-root').evaluate((el) =>
     Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
+
+// The gear, then the settings screen settled in.
+async function openSettings(page) {
+    await page.locator('#settings-btn').click();
+    await expect(page.locator('#popup-root')).toHaveClass(/\bset-in\b/);
+    await panelSettled(page);
+}
 
 // The undo tip waits 2.5s before it appears, the Auto-advance tip 2s and the
 // tab line's 0.4s (see the dedicated tests below). What THESE walks measure is geometry,
@@ -186,7 +190,7 @@ test.describe('Popup — our own tooltips fit the panel', () => {
         await dropTipDelay(page);
 
         // The native bubble is gone: nothing on the line has a `title`.
-        const buttons = ['#lists-btn', '#tab-ai', '#tab-lang', '#tab-settings'];
+        const buttons = ['#lists-btn', '#tab-ai', '#settings-btn'];
         for (const sel of buttons) await expect(page.locator(sel)).not.toHaveAttribute('title', /./);
 
         const locales = await shippedLocales(page);
@@ -209,14 +213,11 @@ test.describe('Popup — our own tooltips fit the panel', () => {
         test.setTimeout(3 * 60 * 1000);
         await openPopup(page, context);
 
-        // The subcategory summary is visible as soon as the settings tab is open — the
-        // section itself can stay collapsed, which is where the tip has the least
-        // room under it (it hangs over the Manual Ignore row).
-        await page.locator('#tab-settings').click();
+        await openSettings(page);
         await expect(page.locator('#dq-section')).toBeVisible();
 
         // The native bubble is gone: nothing on the switch has a `title`.
-        await expect(page.locator('#dq-section > summary .switch')).not.toHaveAttribute('title', /./);
+        await expect(page.locator('#dq-section > .sec-head .switch')).not.toHaveAttribute('title', /./);
 
         const locales = await shippedLocales(page);
 
@@ -228,7 +229,7 @@ test.describe('Popup — our own tooltips fit the panel', () => {
 
             // Like the Auto-advance tip this one WRAPS inside the row it is
             // stretched across, so the measured box is the wrapped one.
-            await hoverForTip(page, '#dq-section > summary .switch', '.dq-master-tip', code);
+            await hoverForTip(page, '#dq-section > .sec-head .switch', '.dq-master-tip', code);
             await expectFits(page, '.dq-master-tip', code);
             await unhover(page);
         }
@@ -240,14 +241,7 @@ test.describe('Popup — our own tooltips fit the panel', () => {
         await dropTipDelay(page);
 
         // Settings render lazily; the row lives in the Discovery Queue subcategory.
-        await page.locator('#tab-settings').click();
-        await page.locator('#dq-section summary .section-title').click();
-        await expect(page.locator('#dq-section')).toHaveJSProperty('open', true);
-        // A locale switch rebuilds the section from the stored open flag, which
-        // the async `toggle` event writes. Switching before it lands rebuilt the
-        // section collapsed for the rest of the walk.
-        await expect.poll(async () => (await getExtensionStorage(context, 'ilap_dq_open')).ilap_dq_open).toBe(true);
-        await panelSettled(page);
+        await openSettings(page);
 
         // The native bubble is gone: nothing on the row has a `title`.
         await expect(page.locator('.dq-next-row')).not.toHaveAttribute('title', /./);
@@ -307,14 +301,31 @@ test.describe('Popup — our own tooltips fit the panel', () => {
         await expect(page.locator('#lists-drawer .list-title', { hasText: 'Built-in ignore lists' })).toHaveCount(0);
     });
 
+    test('the AI level tips fit in every locale', async ({ page, context }) => {
+        await openPopup(page, context);
+        await page.addStyleTag({ content: '.ai-level-tip { transition-delay: 0s !important; }' });
+        for (const locale of await shippedLocales(page)) {
+            await useLocale(page, context, locale);
+            await unhover(page);
+            await page.locator('#tab-ai').click();
+            await expect(page.locator('#ai-tab-pane')).toBeVisible();
+            await panelSettled(page);
+            for (let i = 0; i <= 4; i++) {
+                const sel = `#ai-tab-pane .ai-level-tick[data-level="${i}"] .ai-level-tip`;
+                await hoverForTip(page, `#ai-tab-pane .ai-level-tick[data-level="${i}"] .ai-level-name`, sel, locale);
+                await expectFits(page, sel, locale);
+            }
+            await unhover(page);
+            await page.locator('#tab-ai').click();
+            await expect(page.locator('#ai-tab-pane')).toBeHidden();
+        }
+    });
+
     test('the Auto-advance tip waits 2s before it appears', async ({ page, context }) => {
         // It hangs over the Ignore Mode block, where a cursor crossing the row
         // is usually headed.
         await openPopup(page, context);
-        await page.locator('#tab-settings').click();
-        await page.locator('#dq-section summary .section-title').click();
-        await expect(page.locator('#dq-section')).toHaveJSProperty('open', true);
-        await panelSettled(page);
+        await openSettings(page);
 
         await unhover(page);
         await page.locator('.dq-next-row').hover();

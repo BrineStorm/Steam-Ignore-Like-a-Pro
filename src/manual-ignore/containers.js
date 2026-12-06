@@ -23,6 +23,20 @@
     // one end (coverOf).
     const ROW_RATIO = 2.5;
 
+    // The art of another link to the same game in `wrapper`, for a link with
+    // none of its own. The top carousel of a tag page has a hidden 0x0 link
+    // beside its capsule, which would otherwise resolve to the whole carousel.
+    function twinArt(wrapper, link) {
+        const id = (/\/app\/(\d+)/.exec(link.getAttribute('href') || '') || [])[1];
+        if (!id) return null;
+        for (const a of wrapper.querySelectorAll(`a[href*="/app/${id}"]`)) {
+            if ((/\/app\/(\d+)/.exec(a.getAttribute('href')) || [])[1] !== id) continue;
+            const img = a.querySelector('img');
+            if (img && img.clientWidth > 20) return img;
+        }
+        return null;
+    }
+
     // Where a game link's badge goes, first match wins: a list row, a capsule's
     // art, a known wrapper, the art inside the link. A new surface is a new entry.
     const CONTAINER_STRATEGIES = Object.freeze([
@@ -53,7 +67,7 @@
                 if (!innerImage) {
                     const link = el.tagName === 'A' ? el : wrapper.querySelector('a');
                     if (link) {
-                        const rawImg = link.querySelector('img');
+                        const rawImg = link.querySelector('img') || twinArt(wrapper, link);
                         if (rawImg && rawImg.clientWidth > 20) innerImage = rawImg;
                     }
                 }
@@ -103,6 +117,11 @@
                 }
             }
             return null;
+        }
+
+        // Steam's hover-preview popover round an element, or null.
+        popoverOf(element) {
+            return ContextScanner._hoverPopoverOf(element);
         }
 
         // The cover of a wide row (a search or bundle row, a home tab row),

@@ -223,6 +223,58 @@ test.describe('Popup — undo applet', () => {
         await expect(field).toHaveValue('2');
     });
 
+    test('From the keyboard: Tab takes the hint, tabbing on keeps the picked row, arrows move between hours and days', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_ignore_log: [1, 2, 3, 4, 5].map(logEntry) });
+        await openPopup(page, context);
+        await page.locator('#undo-btn').click();
+        const field = page.locator('#undo-count');
+
+        // Tab in the empty field takes the pale total, the next Tab moves on.
+        await field.focus();
+        await page.keyboard.press('Tab');
+        await expect(field).toHaveValue('5');
+        await expect(field).toBeFocused();
+
+        // A typed number: Tab walks past the time row to Un-ignore and the
+        // count row stays picked.
+        await field.fill('1');
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#undo-plus')).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#undo-time')).toBeFocused();
+        await expect(page.locator('#undo-pick-count')).toBeChecked();
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#undo-unit-h')).toBeFocused();
+
+        await page.keyboard.press('ArrowRight');
+        await expect(page.locator('#undo-unit-d')).toBeFocused();
+        await expect(page.locator('#undo-unit-d')).toHaveAttribute('aria-pressed', 'true');
+        await page.keyboard.press('ArrowLeft');
+        await expect(page.locator('#undo-unit-h')).toBeFocused();
+        await expect(page.locator('#undo-unit-h')).toHaveAttribute('aria-pressed', 'true');
+
+        // An arrow picks the time row, as a click on a unit does. Back on the
+        // count row, Tab reaches a live Un-ignore.
+        await page.locator('#undo-pick-count').check();
+        await page.locator('#undo-unit-d').focus();
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#undo-go')).toBeFocused();
+        await expect(page.locator('#undo-go')).toBeEnabled();
+
+        // A click into a field still picks its row before anything is typed.
+        await page.locator('#undo-time').click();
+        await expect(page.locator('#undo-pick-time')).toBeChecked();
+        await field.click();
+        await expect(page.locator('#undo-pick-count')).toBeChecked();
+
+        // With a number in the time row, Tab only leaves the empty count field.
+        await page.locator('#undo-time').fill('2');
+        await field.click();
+        await page.keyboard.press('Tab');
+        await expect(field).toHaveValue('');
+        await expect(page.locator('#undo-time')).toHaveValue('2');
+    });
+
     test('Holding a stepper auto-repeats with a growing step, and stops on release', async ({ page, context }) => {
         // A five-digit total must be reachable without clicking 300 times.
         const log = Array.from({ length: 300 }, (_, i) => logEntry(i + 1));

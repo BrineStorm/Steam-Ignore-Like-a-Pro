@@ -6,7 +6,11 @@
     // scripts/build-presets.js): the AI and lists tabs' panes (ui/popup_tabs.js).
     // One + queues one list as a job of its own. A list is offered while it is
     // neither in the queue nor run to its end in this build's version of it,
-    // and one run at an older version has a blue dot (DoneMarks.presetMarks).
+    // and one run at an older version has a blue dot (DoneMarks.presetMarks)
+    // until it runs again. The lists button and the folders it is in show a
+    // dot too, until they are opened once. A list's ⟳ turns its auto-update on
+    // and off (src/preset-run.js). A list with it on runs again by itself, so
+    // its dot lights no button or folder.
 
     const t = window.ILAP.t;
     const esc = window.ILAP.Sanitizer.escapeHTML;
@@ -22,11 +26,25 @@
     // The lists that ship whole, in the lists tab's order: by their English
     // names (Denuvo DRM, EULA can change at any time, Every VR game, In-App
     // Purchases, Invasive EULA terms, Kernel access, Known bad games,
-    // Lesser-known bad games), the same in every language.
-    const FLAT = [DENUVO, 'eularetro', 'vr', 'iap', 'eula', 'anticheat', 'bad', 'lesser'];
-    // An AI list's rev gets a tag per ticked box (translation first), so its
-    // done mark says which games it left out.
-    const KEEP_TAG = { translation: '+t', ingame: '+l' };
+    // Lesser-known bad games, Overpriced games), the same in every language.
+    const FLAT = [DENUVO, 'eularetro', 'vr', 'iap', 'eula', 'anticheat', 'bad', 'lesser', 'overpriced'];
+    // The lists tab's folders under the AI one, by their English names (Bad
+    // games, DRM, EULA), each with the lists data.folders gives it
+    // (scripts/build-presets.js FOLDERS). The lists in none stand alone under them.
+    const FOLDERS = ['bad', 'drm', 'eula'];
+    const FOLDER_NAME = { [AI]: 'preset_ai', bad: 'preset_folder_bad', drm: 'preset_folder_drm', eula: 'preset_folder_eula' };
+    // The "…" row that stands for everything under the open AI folder.
+    const MORE = 'more';
+    // A folder's key, on its row and its dot.
+    const folderKey = (f) => 'folder_' + f;
+    // The open folder, kept for the next drawer ('' for none).
+    const FOLDER_KEY = 'ilap_lists_folder';
+    // What the user has seen open, each with its own seen set of updated
+    // lists (DoneMarks.markListsSeen): the drawer and each folder.
+    const TAB = 'tab';
+    const SCOPES = [TAB, AI, ...FOLDERS];
+    const FOLDER_SVG = '<svg class="folder-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" '
+        + 'd="M1.5 4.2c0-.7.5-1.2 1.2-1.2h3.4l1.5 1.6h5.7c.7 0 1.2.5 1.2 1.2v6.3c0 .7-.5 1.2-1.2 1.2H2.7c-.7 0-1.2-.5-1.2-1.2z"/></svg>';
     const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // The widget's lists window stops this far over the viewport's bottom,
     // as the panel does (src/widget/main.js #popup-root max-height).
@@ -65,14 +83,20 @@
     // A whole list's name, in the menu and on its job. Denuvo DRM is a brand name.
     const FLAT_NAME = {
         anticheat: 'preset_anticheat', iap: 'preset_iap', vr: 'preset_vr',
-        bad: 'preset_bad', lesser: 'preset_lesser', eula: 'preset_eula', eularetro: 'preset_eularetro',
+        bad: 'preset_bad', lesser: 'preset_lesser', overpriced: 'preset_overpriced', eula: 'preset_eula', eularetro: 'preset_eularetro',
     };
     const flatName = (key) => (key === DENUVO ? 'Denuvo DRM' : t(FLAT_NAME[key]));
     // A list whose name alone does not say all it covers has a tip over it.
-    const FLAT_TIP = { anticheat: 'preset_anticheat_tip', bad: 'preset_bad_tip', lesser: 'preset_lesser_tip' };
+    const FLAT_TIP = { anticheat: 'preset_anticheat_tip', bad: 'preset_bad_tip', lesser: 'preset_lesser_tip', overpriced: 'preset_overpriced_tip' };
     // The long names, on one line with the whole name on hover. No tip on these.
     const FLAT_CUT = new Set(['eula', 'eularetro']);
     const tipId = (key) => 'list-tip-' + key;
+    const dotTipId = (key) => 'list-dot-tip-' + key;
+    const autoTipId = (key) => 'list-auto-tip-' + key;
+    // The ⟳ on a list's row: two arrows chasing round a circle.
+    const AUTO_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
+        + '<path d="M13.2 6.4A5.4 5.4 0 0 0 3.3 5"/><path d="M2.8 9.6A5.4 5.4 0 0 0 12.7 11"/>'
+        + '<path d="M3 2.2v3h3"/><path d="M13 13.8v-3h-3"/></g></svg>';
 
     // The name a list's job shows in the queue ("AI games 2025"). Keys:
     // 'ai_2025', 'ai_upcoming_2027', 'ai_tba', 'ai_earlier_2023', and FLAT's.
@@ -87,32 +111,33 @@
         return t('preset_ai_job', { when: bucketLabel(bucket) });
     }
 
-    // The year the AI row starts on, among the open ones: this year's released
-    // games, or the nearest released year when this year has no list or it is
-    // queued or done (the newer of two as near). With no such year open, the
-    // first open bucket.
-    function startBucket(open) {
-        const now = new Date().getFullYear();
-        const years = open.filter(b => YEAR_RE.test(b));
-        if (!years.length) return open[0] || null;
-        return years.reduce((best, b) => {
-            const d = Math.abs(+b - now), bd = Math.abs(+best - now);
-            return d < bd || (d === bd && +b > +best) ? b : best;
-        });
-    }
-
-    // The ✓ of a list in the queue, on its row and by its year in the year list.
+    // The ✓ of a list in the queue, on its row.
     function queuedMark(cls, fresh) {
         return `<span class="${cls} is-queued${fresh ? ' fresh' : ''}" role="img" aria-label="${esc(t('curator_in_queue'))}">${window.ILAP_Icons.CHECK}</span>`;
     }
 
+    // The folder the last drawer had open, '' for none. In a widget left on a
+    // page by an extension update storage is gone, and no folder is open.
+    function readFolder() {
+        return new Promise((resolve) => {
+            try {
+                chrome.storage.local.get(FOLDER_KEY, (res) => {
+                    void chrome.runtime.lastError;
+                    resolve(String((res && res[FOLDER_KEY]) || ''));
+                });
+            } catch (e) { resolve(''); }
+        });
+    }
+
     // The lists drawer: the button in the tab line's left corner slides it out
-    // of the panel's left side, as tall as the panel, and back. AI-generated
-    // content on top, one row whose year is picked from a droplist, the whole
-    // lists under it. A row has its list's name, how many games it has and,
-    // while it is on offer, a + that queues it as a job of its own. A list in
-    // the queue says so in place of the +, and so does one run to its end in
-    // this build's version of it.
+    // of the panel's left side, as tall as the panel, and back. The AI folder
+    // on top, a list per year in it, the other folders and the lists in none
+    // under it. One folder is open at a time. While the AI one is, all under
+    // it folds into one "…" row that shuts it. A folder's row has its name and
+    // how many games its lists have together. A list's row has its name, how
+    // many games it has and, while it is on offer, a + that queues it as a job
+    // of its own. A list in the queue says so in place of the +, and so does
+    // one run to its end in this build's version of it.
     class ListPanes {
         // `opts.holdCount()` keeps the queue's job count at its old number and
         // returns its release (popup_queue.js holdCount). `opts.onOpen()`: the
@@ -120,12 +145,16 @@
         // `opts.queueFoot()`: the lower edge of the queue's window out beside
         // the widget's panel, or null (popup_queue.js foot).
         // Given by popup_main.js as well:
-        //   store            src/curator/store.js (getQueue, stagePreset)
-        //   marks            src/curator/done-marks.js (presetMarks, markPresetSeen)
+        //   store            src/curator/store.js (getQueue)
+        //   marks            src/curator/done-marks.js (presetMarks, seenMark, markListsSeen,
+        //                    autoLists, setAuto)
+        //   stage(key)       queues a run of the list (src/preset-run.js)
         //   loadPresets()    the lists, read once per page (src/presets.js)
         //   aiGames(data, keep)  the AI games the ticked boxes leave in (src/presets.js)
+        //   listGames(data, key, keep)  a list's games as a + would queue them (src/presets.js)
+        //   aiDoneRevs(data, keep)  the revs each list counts as done at (src/presets.js)
         constructor(root, opts) {
-            for (const dep of ['holdCount', 'store', 'marks', 'loadPresets', 'aiGames']) {
+            for (const dep of ['holdCount', 'store', 'marks', 'stage', 'loadPresets', 'aiGames', 'listGames', 'aiDoneRevs']) {
                 if (!opts || !opts[dep]) throw new TypeError('[ILAP] ListPanes needs opts.' + dep);
             }
             this.root = root;
@@ -137,12 +166,17 @@
             this.panes = { ai: root.getElementById('ai-pane'), lists: root.getElementById('lists-pane') };
             // The AI tab's boxes as stored: AI games of a ticked kind stay
             // out of the AI lists.
-            this.keep = { translation: false, ingame: false };
+            this.keep = { translation: false, ingame: false, removed: false };
             this.data = null;
             this.queued = new Set();   // list keys with a job in the queue
             this.done = new Set();     // list keys run to their end at this rev
             this.updated = new Set();  // list keys run at an older rev: the blue dot
-            this.bucket = null;        // the AI row's year
+            this.auto = new Set();     // list keys with their ⟳ on
+            this.seen = {};            // SCOPES' seen sets (DoneMarks.presetMarks)
+            // The drawer's and folders' dots on show since they opened (TAB,
+            // folderKey): they go as their drawer or folder shuts.
+            this._stay = new Set();
+            this.folder = null;        // the open folder, '' for none, null until read
             this.msg = { ai: '', lists: '' };
             this.isOpen = false;
             // The extension is off: it takes no new jobs, so the drawer stays shut.
@@ -155,52 +189,53 @@
                 this.drawer.addEventListener('click', (e) => {
                     if (!e.isTrusted) return;
                     const add = e.target.closest('.list-add');
-                    const year = e.target.closest('.ai-year');
-                    const opt = e.target.closest('.ai-opt');
-                    const row = e.target.closest('.list-row');
-                    if (!year && !opt) this._showYears(false);   // a pick shuts it after the redraw
-                    if (year) this._showYears(!this._yearsOpen());
-                    else if (opt) this._pickYear(opt.dataset.bucket);
-                    else if (add) { if (!add.disabled) this._stage(add.closest('.list-pane') === this.panes.ai ? 'ai' : 'lists', add.dataset.key); }
-                    // The dot, or its row anywhere but the + and the year: the dot goes.
-                    else if (row) this._dismissDot(row.dataset.key, e.detail === 0 && !!e.target.closest('.list-dot'));
+                    const auto = e.target.closest('.list-auto');
+                    const head = e.target.closest('.folder-row');
+                    const more = e.target.closest('.more-row');
+                    const pane = (el) => (el.closest('.list-pane') === this.panes.ai ? 'ai' : 'lists');
+                    if (add) { if (!add.disabled) this._stage(pane(add), add.dataset.key); }
+                    else if (auto) { if (!auto.disabled) this._toggleAuto(pane(auto), auto.dataset.key); }
+                    else if (head) {
+                        const f = head.parentElement.dataset.folder;
+                        this._setFolder(f === this._openFolder() ? '' : f);
+                    } else if (more) {
+                        // The "…" row folds away: from the keyboard the focus goes to the AI folder.
+                        this._setFolder('');
+                        const ai = e.detail === 0 && this.panes.ai && this.panes.ai.querySelector('.folder-row');
+                        if (ai) ai.focus({ preventScroll: true });
+                    }
+                });
+                // A fold clips its rows while it moves, and lets their tips out
+                // over its edges once open.
+                this.drawer.addEventListener('transitionend', (e) => {
+                    const fold = e.target;
+                    if (e.propertyName === 'grid-template-rows' && fold.classList.contains('fold') && fold.classList.contains('on')) {
+                        fold.classList.add('open-done');
+                    }
                 });
                 // A name shows whole on hover only where it was cut, judged at
                 // hover time (popup_queue.js does the same for job names).
                 this.drawer.addEventListener('mouseover', (e) => {
                     const dot = e.target.closest && e.target.closest('.list-dot');
                     if (dot) this._placeDotTip(dot);
+                    const auto = e.target.closest && e.target.closest('.list-auto');
+                    if (auto) this._placeTip(auto.closest('.list-row'), auto.nextElementSibling);
                     const box = e.target.closest && e.target.closest('.list-namebox');
                     if (!box) return;
                     const name = box.querySelector('.list-name');
                     box.classList.toggle('is-cut', !!name && name.scrollWidth > name.clientWidth);
                 });
+                // A + in the keyboard's focus shows its row's dot tip, a ⟳ its own.
                 this.drawer.addEventListener('focusin', (e) => {
-                    const dot = e.target.closest('.list-dot');
-                    if (dot) this._placeDotTip(dot);
+                    if (e.target.classList.contains('list-auto')) this._placeTip(e.target.closest('.list-row'), e.target.nextElementSibling);
+                    const row = e.target.classList.contains('list-add') && e.target.closest('.list-row');
+                    const dot = row && row.querySelector(':scope > .list-dot');
+                    if (dot) this._placeDotTip(dot, true);
                 });
-                // The arrows, Home and End walk the open year list.
-                // Escape shuts the year list first, then the drawer, which hands
-                // focus back to its button.
+                // Escape shuts the drawer, which hands focus back to its button.
                 this.drawer.addEventListener('keydown', (e) => {
-                    const opts = this._yearsOpen() ? Array.from(this.drawer.querySelectorAll('.ai-opt')) : [];
-                    const i = opts.indexOf(e.target);
-                    if (i >= 0 && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
-                        e.preventDefault();
-                        const to = { ArrowDown: Math.min(i + 1, opts.length - 1), ArrowUp: Math.max(i - 1, 0), Home: 0, End: opts.length - 1 }[e.key];
-                        // One Tab stop, on the year the arrows are on.
-                        opts.forEach((o, k) => { o.tabIndex = k === to ? 0 : -1; });
-                        opts[to].focus({ preventScroll: true });
-                        return;
-                    }
                     if (e.key !== 'Escape' || !this.isOpen) return;
                     e.stopPropagation();
-                    if (this._yearsOpen()) {
-                        this._showYears(false);
-                        const year = this.drawer.querySelector('.ai-year');
-                        if (year) year.focus();
-                        return;
-                    }
                     this.toggle(false);
                     if (this.btn) this.btn.focus();
                 });
@@ -210,18 +245,16 @@
                 // the drawer takes the focus: it sits before the panel in the
                 // tab order, out of reach of a Tab from its button.
                 this.btn.addEventListener('click', (e) => {
-                    if (!e.isTrusted) return;
+                    // Still reading its rows: a click again leaves it opening,
+                    // as a tab's does (popup_tabs.js _opening).
+                    if (!e.isTrusted || this._opening) return;
                     const byKey = e.detail === 0;
                     this.toggle(!this.isOpen).then(() => {
-                        const first = byKey && this.isOpen && this.drawer.querySelector('button:not([disabled])');
+                        const first = byKey && this.isOpen && this.drawer.querySelector('button:not([disabled]):not([inert] *)');
                         if (first) first.focus({ preventScroll: true });
                     });
                 });
             }
-            // A click anywhere else in the panel shuts the year list too.
-            root.addEventListener('click', (e) => {
-                if (this.drawer && !this.drawer.contains(e.target)) this._showYears(false);
-            });
             // The panel changes height as a tab's pane opens or shuts under
             // the line, or a hint line comes or goes over it: the block
             // follows the line. Its rows grow and shrink as a message comes
@@ -324,12 +357,13 @@
             if (!this.drawer || (open && this.masterOff) || open === this.isOpen) return;
             this.isOpen = open;
             if (this.btn) this.btn.setAttribute('aria-expanded', String(open));
-            if (!open) this._showYears(false);
+            if (!open) this._unstay();
             const lent = open && this.opts.onOpen ? this.opts.onOpen() : 0;
             if (lent) this.drawer.style.height = lent + 'px';
+            this._opening = open;
             await window.ILAP_Tabs.slideDrawer(this.drawer, open, this, open
                 ? () => this.refresh().catch((e) => console.warn('[ILAP] built-in lists unavailable:', e))
-                    .then(() => this._place())
+                    .then(() => { this._opening = false; this._place(); })
                 : null, window.ILAP_Tabs.inWindow(this.drawer) ? 'height' : 'unroll-up-left');
         }
 
@@ -341,7 +375,7 @@
             const h = this.drawer.getBoundingClientRect().height;
             this.isOpen = false;
             if (this.btn) this.btn.setAttribute('aria-expanded', 'false');
-            this._showYears(false);
+            this._unstay();
             if (this._anim) { this._anim.cancel(); this._anim = null; }
             this.drawer.classList.remove('open', 'shown', 'sliding');
             this.drawer.style.height = '';
@@ -361,72 +395,176 @@
         // The AI tab's boxes as stored (popup_ai.js). A box that changes
         // redraws an open drawer: the AI lists' counts and done marks move.
         setKeep(keep) {
-            const moved = keep.translation !== this.keep.translation || keep.ingame !== this.keep.ingame;
-            this.keep = { translation: keep.translation, ingame: keep.ingame };
+            const moved = Object.keys(this.keep).some(kind => keep[kind] !== this.keep[kind]);
+            this.keep = { translation: keep.translation, ingame: keep.ingame, removed: keep.removed };
             if (moved && this.isOpen) this.refresh().catch((e) => console.warn('[ILAP] built-in lists unavailable:', e));
         }
 
-        // A list's games as a + would queue them: an AI list less the kept
-        // games (ILAP.aiGames).
-        _appids(key) {
-            if (!key.startsWith(AI + '_')) return this.data[key];
-            const games = this.opts.aiGames(this.data, this.keep);
-            return (this.data.ai[key.slice(AI.length + 1)] || []).filter(a => games.has(Number(a)));
-        }
-
-        // A list's rev as a + would queue it: an AI list's tagged with the
-        // ticked boxes.
-        _rev(key) {
-            const rev = this.data.rev[key];
-            if (!key.startsWith(AI + '_')) return rev;
-            return rev + Object.keys(KEEP_TAG).filter(kind => this.keep[kind]).map(kind => KEEP_TAG[kind]).join('');
-        }
-
-        // The revs each list counts as done at. An AI list run with fewer boxes
-        // ticked than now left out fewer games, so it covers today's list too.
-        // One run with a box ticked that is now clear left games out: the list
-        // is offered again, for those games.
+        // The revs each list counts as done at (ILAP.aiDoneRevs): a list run
+        // with a box ticked that is now clear is offered again.
         _doneRevs() {
-            const ticked = Object.keys(KEEP_TAG).filter(kind => this.keep[kind]);
-            // Every subset of the ticked boxes, in tag order.
-            const tags = ticked.reduce((all, kind) => all.concat(all.map(s => s + KEEP_TAG[kind])), ['']);
-            const revs = {};
-            for (const key of Object.keys(this.data.rev)) {
-                revs[key] = key.startsWith(AI + '_') ? tags.map(tag => this.data.rev[key] + tag) : this.data.rev[key];
-            }
-            return revs;
+            return this.opts.aiDoneRevs(this.data, this.keep);
+        }
+
+        // Reads the lists and what is queued, done or seen.
+        async _read() {
+            this.data = await this.opts.loadPresets();
+            const [marks, queue, auto] = await Promise.all([this.marks.presetMarks(this._doneRevs(), SCOPES),
+                this.store.getQueue(), this.marks.autoLists(Object.keys(this.data.rev || {}))]);
+            this.queued = new Set(queue.map(j => String(j.curatorId || ''))
+                .filter(id => id.startsWith('preset_')).map(id => id.slice('preset_'.length)));
+            this.done = new Set([...marks.blocked].filter(k => !this.queued.has(k)));
+            this.updated = marks.updated;
+            this.seen = marks.seen;
+            this.auto = auto;
         }
 
         // Reads the lists and what is queued or done, and redraws both panes.
         // Called as the drawer opens and whenever the queue or a done mark
-        // changes, so it never offers a list another tab has just taken.
-        async refresh() {
-            const data = this.data = await this.opts.loadPresets();
-            const [marks, queue] = await Promise.all([this.marks.presetMarks(this._doneRevs()), this.store.getQueue()]);
-            const blocked = marks.blocked;
-            this.queued = new Set(queue.map(j => String(j.curatorId || ''))
-                .filter(id => id.startsWith('preset_')).map(id => id.slice('preset_'.length)));
-            this.done = new Set([...blocked].filter(k => !this.queued.has(k)));
-            this.updated = marks.updated;
-            const buckets = aiBuckets(data);
-            if (!buckets.includes(this.bucket)) {
-                this.bucket = startBucket(buckets.filter(b => !blocked.has(AI + '_' + b))) || buckets[0] || null;
+        // changes, so it never offers a list another tab has just taken. The
+        // open drawer and its open folder have now shown their updated lists.
+        // `read` false: syncDot has just read.
+        async refresh(read = true) {
+            if (read) await this._read();
+            if (this.folder === null) this.folder = await readFolder();
+            if (this.isOpen) {
+                this._see(TAB, [...this.updated]);
+                const open = this._openFolder();
+                if (open) this._see(open, this._folderLists(open));
             }
             this._render();
+            this._showBtnDot();
+        }
+
+        // The lists button's dot, read afresh: at start, and as the queue or
+        // a mark changes. An open drawer redraws as well, only when what it
+        // shows changed: most queue writes are a job's progress or status.
+        async syncDot() {
+            const before = this.isOpen ? this._shown() : null;
+            await this._read();
+            if (this.isOpen && this._shown() !== before) return this.refresh(false);
+            this._showBtnDot();
+        }
+
+        // What the drawer draws from _read, as one string.
+        _shown() {
+            const sorted = (set) => [...set].sort();
+            const seen = Object.keys(this.seen).sort().map(k => [k, sorted(this.seen[k])]);
+            return JSON.stringify([sorted(this.queued), sorted(this.done), sorted(this.updated), sorted(this.auto), seen]);
+        }
+
+        // `marks` stored as `scope`'s seen set are the ones this surface has.
+        knowsSeen(scope, marks) {
+            const have = this.seen[scope];
+            return !!have && Array.isArray(marks) && marks.length === have.size && marks.every(m => have.has(m));
+        }
+
+        // The button's dot grows in as it fades in, and back out (popup.css).
+        _showBtnDot() {
+            if (this.btn && this.data) this.btn.classList.toggle('has-dot', this._stay.has(TAB) || this._news(TAB, [...this.updated]).length > 0);
+        }
+
+        // A list's mark in the seen sets.
+        _seenMark(key) {
+            return this.marks.seenMark(key, this.data.rev[key]);
+        }
+
+        // An updated list that waits on the user: its ⟳ is off.
+        _nags(key) {
+            return this.updated.has(key) && !this.auto.has(key);
+        }
+
+        // The updated lists among `lists` that `scope` has not shown open,
+        // less those whose ⟳ is on.
+        _news(scope, lists) {
+            const seen = this.seen[scope] || new Set();
+            return lists.filter(k => this._nags(k) && !seen.has(this._seenMark(k)));
+        }
+
+        // `scope` shows open with `lists` in it: its updated lists are seen
+        // there, on both surfaces. A dot it had stays on until it shuts.
+        _see(scope, lists) {
+            if (!this._news(scope, lists).length) return;
+            this._stay.add(scope === TAB ? TAB : folderKey(scope));
+            const marks = lists.filter(k => this.updated.has(k)).map(k => this._seenMark(k));
+            this.seen[scope] = new Set(marks);
+            this.marks.markListsSeen(scope, marks).catch((e) => console.warn('[ILAP] list dots not stored:', e));
+        }
+
+        // The drawer shut: its dots on show go with it. The button's shrinks
+        // out, the folders' are gone on its next opening.
+        _unstay() {
+            this._stay.clear();
+            this._showBtnDot();
         }
 
         _state(key) {
             return this.queued.has(key) ? 'queued' : this.done.has(key) ? 'done' : '';
         }
 
+        // A folder's lists: the AI folder's years, MORE's every list under it.
+        _folderLists(f) {
+            const data = this.data;
+            if (f === AI) return aiBuckets(data).map(b => AI + '_' + b);
+            if (f === MORE) return FLAT.filter(k => hasList(data, k));
+            const folder = FOLDERS.includes(f) && data.folders && data.folders[f];
+            return (folder && folder.lists) || [];
+        }
+
+        // The open folder, when the lists still have it, or ''.
+        _openFolder() {
+            const f = this.folder || '';
+            return (f === AI || FOLDERS.includes(f)) && this._folderLists(f).length ? f : '';
+        }
+
+        // The lists in no folder, under the folders.
+        _singles() {
+            const foldered = new Set(FOLDERS.flatMap(f => this._folderLists(f)));
+            return FLAT.filter(k => hasList(this.data, k) && !foldered.has(k));
+        }
+
+        // A list's dot is on while it is updated. A folder's is on while it
+        // has an updated list it has not shown open, and while it is open
+        // after that. The "…" row's is on while a folder or list under it has one.
+        _lit(key) {
+            if (!key.startsWith('folder_')) return this.updated.has(key);
+            const f = key.slice('folder_'.length);
+            if (f === MORE) return FOLDERS.some(g => this._lit(folderKey(g))) || this._singles().some(k => this._nags(k));
+            return this._stay.has(key) || this._news(f, this._folderLists(f)).length > 0;
+        }
+
         // A list run to its end at an older version than this build's: a blue
-        // dot by its name, a button whose name is its tip. `kept`: it was on
-        // screen before this redraw, so it does not come in again.
+        // dot by its name, a picture with a tip on hover. The row's + names
+        // the tip as its description and shows it in the keyboard's focus. A
+        // folder's dot has no tip. `kept`: it was on screen before this
+        // redraw, so it does not come in again.
         _dot(key, kept) {
-            if (!this.updated.has(key)) return '';
-            const tip = esc(t('preset_updated_tip'));
-            return `<button type="button" class="list-dot${kept ? ' kept' : ''}" data-key="${esc(key)}" aria-label="${tip}">`
-                + `<span class="list-dot-in"></span><span class="list-dot-tip" aria-hidden="true">${tip}</span></button>`;
+            if (!this._lit(key)) return '';
+            const tip = key.startsWith('folder_') ? ''
+                : `<span class="list-dot-tip" id="${esc(dotTipId(key))}" role="tooltip">${esc(t('preset_updated_tip'))}</span>`;
+            return `<span class="list-dot${kept ? ' kept' : ''}" data-key="${esc(key)}"${tip ? '' : ' aria-hidden="true"'}>`
+                + `<span class="list-dot-in"></span>${tip}</span>`;
+        }
+
+        // A row's dot comes or goes in place, its row staying as it is (a
+        // folder opened or shut).
+        _syncDot(key) {
+            const row = this.drawer.querySelector(`.list-row[data-key="${CSS.escape(key)}"]`);
+            const dot = row && row.querySelector(':scope > .list-dot:not(.leaving)');
+            if (!row || !!dot === this._lit(key)) return;
+            if (dot) this._foldDot(dot);
+            else row.querySelector(':scope > .list-name').insertAdjacentHTML('afterend', this._dot(key, false));
+        }
+
+        // A list's ⟳: on, it stays in sight and its list runs again by itself
+        // as an update changes it. Off, it shows on the row's hover and in the
+        // keyboard's focus. Its tip says which and what a press does.
+        _autoBtn(key, name) {
+            const on = this.auto.has(key);
+            return `<button type="button" class="list-auto${on ? ' on' : ''}" data-key="${esc(key)}" aria-pressed="${on}"`
+                + ` aria-label="${esc(t('preset_auto') + ': ' + name)}" aria-describedby="${esc(autoTipId(key))}"${this.masterOff ? ' disabled' : ''}>`
+                + `${AUTO_SVG}</button><span class="list-auto-tip" id="${esc(autoTipId(key))}" role="tooltip">`
+                + `${esc(t(on ? 'preset_auto_tip_on' : 'preset_auto_tip_off'))}</span>`;
         }
 
         // The end of a row: its list's state, or the + while it is on offer. A
@@ -438,7 +576,8 @@
             if (state === 'queued') return queuedMark('list-state', fresh);
             if (state === 'done') return `<span class="list-state is-done">✓ ${esc(t('ignored_by'))}</span>`;
             const off = this.masterOff || this._staging.has(key);
-            const described = FLAT_TIP[key] ? ` aria-describedby="${esc(tipId(key))}"` : '';
+            const tips = [FLAT_TIP[key] && tipId(key), this._lit(key) && dotTipId(key)].filter(Boolean);
+            const described = tips.length ? ` aria-describedby="${esc(tips.join(' '))}"` : '';
             return `<button type="button" class="list-add" data-key="${esc(key)}" aria-label="${esc(t('curator_add_to_queue') + ': ' + name)}"${described}${off ? ' disabled' : ''}>+</button>`;
         }
 
@@ -458,8 +597,8 @@
             };
             const going = { ai: !this.msg.ai && shownMsg('ai'), lists: !this.msg.lists && shownMsg('lists') };
             // The dots on screen: one whose list still has it stays as it is
-            // through the redraw, one that went (dismissed here or on the
-            // other surface, or its list queued) folds away where it was.
+            // through the redraw, one that went (its list queued or run, its
+            // folder seen on the other surface) folds away where it was.
             const oldDots = this.drawer && this.drawer.classList.contains('shown')
                 ? Array.from(this.drawer.querySelectorAll('.list-dot')) : [];
             const shownDots = new Set(oldDots.filter(d => !d.classList.contains('leaving')).map(d => d.dataset.key));
@@ -472,55 +611,58 @@
             // The focus on a row's button stays on that button through the redraw.
             const active = this.drawer && this.drawer.contains(this.root.activeElement) ? this.root.activeElement : null;
             const focusRow = active && active.closest('.list-row');
-            const focusOn = focusRow && ['list-add', 'list-dot', 'ai-year'].find(c => active.classList.contains(c));
-            const buckets = aiBuckets(data);
-            // An open year list stays open through the redraw, so a pick folds
-            // it shut from where it is (_pickYear) instead of in one frame.
-            const yearsOpen = this._yearsOpen();
-            if (this.panes.ai) {
-                const key = AI + '_' + this.bucket;
+            // On a folder's row the focus is on the row itself ('').
+            const focusOn = !focusRow ? undefined : active === focusRow ? ''
+                : active.classList.contains('list-add') ? 'list-add'
+                : active.classList.contains('list-auto') ? 'list-auto' : undefined;
+            const open = this._openFolder();
+            // A fold open or shut as the folder is. One drawn open lets its
+            // rows' tips out at once (the transitionend handler).
+            const fold = (on, body, cls) => `<div class="fold${cls ? ' ' + cls : ''}${on ? ' on open-done' : ''}"${on ? '' : ' inert'}><div class="fold-in">${body}</div></div>`;
+            // A list's row.
+            const row = (key, name, appids) => {
                 const state = this._state(key);
-                // The year list opens under the year button, in the drawer's
-                // block. Each year says whether it is queued or done already.
-                const opts = buckets.map(b => {
-                    const s = this._state(AI + '_' + b);
-                    const tail = s === 'queued' ? queuedMark('ai-opt-mark')
-                        : s === 'done' ? '<span class="ai-opt-mark">✓</span>'
-                        : this.updated.has(AI + '_' + b) ? '<span class="ai-opt-dot" aria-hidden="true"></span>' : '';
-                    return `<button type="button" class="ai-opt${b === this.bucket ? ' selected' : ''}${s ? ' is-' + s : ''}" role="option" aria-selected="${b === this.bucket}" tabindex="${b === this.bucket ? 0 : -1}" data-bucket="${esc(b)}">${esc(bucketLabel(b))}${tail}</button>`;
-                }).join('');
-                const yearWas = this._yearBox();
-                this.panes.ai.innerHTML = !buckets.length ? '' : `
-                    <div class="list-row ai-row${state ? ' is-' + state : ''}" data-key="${esc(key)}">
-                        <span class="ai-head"><span class="ai-name"><span class="list-name">${esc(t('preset_ai'))}</span>${this._dot(key, shownDots.has(key))}</span><button type="button" class="ai-year" aria-haspopup="listbox" aria-expanded="${yearsOpen}">${esc(bucketLabel(this.bucket))}</button></span>
-                        <span class="list-count">${count(this._appids(key))}</span>${this._tail(key, label(key), fresh(key))}
-                    </div>
-                    <div class="ai-years${yearsOpen ? ' open' : ''}" role="listbox"><div class="ai-years-in"><div class="ai-years-box">${opts}</div></div></div>${msg('ai')}`;
-                if (yearsOpen) this._placeYears();
-                this._moveYear(yearWas);
+                const tip = FLAT_TIP[key] ? `<span class="list-tip" id="${esc(tipId(key))}" role="tooltip">${esc(t(FLAT_TIP[key]))}</span>` : '';
+                // A long name keeps to one line and shows whole over itself where it is cut, as in the queue.
+                const nameHtml = !FLAT_CUT.has(key) ? `<span class="list-name${tip ? ' has-tip' : ''}">${esc(name)}</span>`
+                    : `<span class="list-namebox"><span class="list-name">${esc(name)}</span>`
+                        + `<span class="list-name-full" role="tooltip">${esc(name)}</span></span>`;
+                return `<div class="list-row${state ? ' is-' + state : ''}" data-key="${esc(key)}">
+                    ${nameHtml}${tip}${this._dot(key, shownDots.has(key))}
+                    <span class="list-count">${count(appids)}</span>${this._autoBtn(key, label(key))}${this._tail(key, label(key), fresh(key))}</div>`;
+            };
+            // A folder: its row, a button, and its lists' rows in a fold under it.
+            const folder = (f, games, rows) => {
+                const key = folderKey(f);
+                return `<div class="folder${f === open ? ' open' : ''}" data-folder="${esc(f)}">`
+                    + `<button type="button" class="list-row folder-row" data-key="${esc(key)}" aria-expanded="${f === open}">`
+                    + `<span class="caret" aria-hidden="true"></span>${FOLDER_SVG}<span class="list-name">${esc(t(FOLDER_NAME[f]))}</span>`
+                    + `${this._dot(key, shownDots.has(key))}<span class="list-count">${games.toLocaleString(lang)}</span></button>`
+                    + `${fold(f === open, rows)}</div>`;
+            };
+            if (this.panes.ai) {
+                // The kept AI games are in no year's list, and a game is in one year only.
+                const rows = aiBuckets(data).map(b => row(AI + '_' + b, bucketLabel(b), this.opts.listGames(data, AI + '_' + b, this.keep))).join('');
+                this.panes.ai.innerHTML = !rows ? '' : folder(AI, this.opts.aiGames(data, this.keep).size, rows) + msg('ai');
             }
             if (this.panes.lists) {
-                const rows = FLAT.filter(k => hasList(data, k)).map(k => {
-                    const state = this._state(k);
-                    const tip = FLAT_TIP[k] ? `<span class="list-tip" id="${esc(tipId(k))}" role="tooltip">${esc(t(FLAT_TIP[k]))}</span>` : '';
-                    // A long name keeps to one line and shows whole over itself where it is cut, as in the queue.
-                    const name = !FLAT_CUT.has(k) ? `<span class="list-name${tip ? ' has-tip' : ''}">${esc(flatName(k))}</span>`
-                        : `<span class="list-namebox"><span class="list-name">${esc(flatName(k))}</span>`
-                            + `<span class="list-name-full" role="tooltip">${esc(flatName(k))}</span></span>`;
-                    return `<div class="list-row${state ? ' is-' + state : ''}" data-key="${esc(k)}">
-                        ${name}${tip}${this._dot(k, shownDots.has(k))}
-                        <span class="list-count">${count(data[k])}</span>${this._tail(k, flatName(k), fresh(k))}</div>`;
-                }).join('');
+                const folders = FOLDERS.filter(f => this._folderLists(f).length);
+                const rest = folders.map(f => folder(f, data.folders[f].n,
+                    this._folderLists(f).map(k => row(k, flatName(k), data[k])).join(''))).join('')
+                    + this._singles().map(k => row(k, flatName(k), data[k])).join('');
+                const moreKey = folderKey(MORE);
+                const more = `<button type="button" class="list-row more-row" data-key="${esc(moreKey)}" aria-label="${esc(t('preset_more'))}">`
+                    + `<span class="list-name" aria-hidden="true">…</span>${this._dot(moreKey, shownDots.has(moreKey))}</button>`;
                 // No title: the lists button's tooltip names them.
-                this.panes.lists.innerHTML = `${rows}${msg('lists')}`;
+                this.panes.lists.innerHTML = (rest ? fold(open === AI, more, 'more-fold') + fold(open !== AI, rest, 'rest-fold') : '') + msg('lists');
             }
             for (const name of ['ai', 'lists']) if (going[name]) this._foldMsg(this.panes[name], going[name]);
             for (const dot of oldDots) {
                 const leaving = dot.classList.contains('leaving');
-                if ((leaving || !this.updated.has(dot.dataset.key)) && this._putBackDot(dot) && !leaving) this._foldDot(dot);
+                if ((leaving || !this._lit(dot.dataset.key)) && this._putBackDot(dot) && !leaving) this._foldDot(dot);
             }
-            const refocus = focusOn && this.drawer.querySelector(
-                `.list-row[data-key="${CSS.escape(focusRow.dataset.key)}"] .${focusOn}:not(.leaving)`);
+            const refocus = focusOn !== undefined && this.drawer.querySelector(
+                `.list-row[data-key="${CSS.escape(focusRow.dataset.key)}"]` + (focusOn ? ` .${focusOn}:not(.leaving)` : ''));
             if (refocus && refocus !== active) refocus.focus({ preventScroll: true });
         }
 
@@ -530,62 +672,43 @@
         _putBackDot(dot) {
             const row = this.drawer.querySelector(`.list-row[data-key="${CSS.escape(dot.dataset.key)}"]`);
             if (!row || row.querySelector('.list-dot')) return false;
-            const after = row.querySelector('.ai-name > .list-name')
-                || row.querySelector(':scope > .list-tip') || row.querySelector(':scope > :is(.list-name, .list-namebox)');
+            const after = row.querySelector(':scope > .list-tip') || row.querySelector(':scope > :is(.list-name, .list-namebox)');
             if (!after) return false;
             after.after(dot);
             return true;
         }
 
         // The dot shrinks as it fades (reduced motion: it fades), out of
-        // reach, and goes. On a whole list's row it gives its room back to the
-        // name as it shrinks, so a cut name opens out instead of jumping. The
-        // AI row's dot keeps its room to the end: the year button beside it
-        // may then come back up beside the name, which _moveYear animates.
+        // reach, and goes. It gives its room back to the name as it shrinks,
+        // so a cut name opens out instead of jumping.
         _foldDot(dot) {
             dot.classList.add('leaving');
-            dot.tabIndex = -1;
-            const onAiRow = !!dot.closest('.ai-row');
-            const gone = () => {
-                if (!dot.isConnected) return;
-                const was = onAiRow ? this._yearBox() : null;
-                dot.remove();
-                if (was) this._moveYear(was);
-            };
+            const gone = () => { if (dot.isConnected) dot.remove(); };
             if (!dot.animate) { gone(); return; }
             const timing = { duration: 200, easing: 'ease-in', fill: 'forwards' };
             const still = reduceMotion();
             const w = dot.getBoundingClientRect().width + 'px';
-            const anim = dot.animate(onAiRow || still ? [{ opacity: 1 }, { opacity: 0 }]
+            const anim = dot.animate(still ? [{ opacity: 1 }, { opacity: 0 }]
                 : [{ opacity: 1, width: w }, { opacity: 0, width: '0px' }], timing);
             if (!still && dot.firstElementChild) dot.firstElementChild.animate([{ transform: 'scale(1)' }, { transform: 'scale(0)' }], timing);
             anim.finished.catch(() => {}).then(gone);
         }
 
-        // A click on a list's dot, or on its row anywhere but the + and the
-        // AI row's year: the dot goes, and stays away until the list changes
-        // again (DoneMarks.markPresetSeen, so the other surface's dot goes
-        // too). On the AI row it is the picked year's dot. From the keyboard
-        // (`toAdd`) the focus moves on to the row's +.
-        _dismissDot(key, toAdd) {
-            if (!key || !this.data || !this.updated.has(key)) return;
-            this.updated.delete(key);
-            this._render();
-            this.marks.markPresetSeen(key, this.data.rev[key])
-                .catch((e) => console.warn('[ILAP] list dot not stored:', e));
-            const add = toAdd && this.drawer.querySelector(`.list-row[data-key="${CSS.escape(key)}"] .list-add`);
-            if (add) add.focus({ preventScroll: true });
+        // A dot's tip shows over its row, or under it where the row's own tip
+        // shows over it in the +'s focus (`byAdd`).
+        _placeDotTip(dot, byAdd) {
+            const row = dot.closest('.list-row');
+            this._placeTip(row, dot.querySelector('.list-dot-tip'), byAdd && !!row && !!row.querySelector(':scope > .list-tip'));
         }
 
-        // A dot's tip shows over its row, or under it where the block has too
-        // little room over the row (its top rows).
-        _placeDotTip(dot) {
-            const tip = dot.querySelector('.list-dot-tip');
-            const row = dot.closest('.list-row');
+        // A row's tip (its dot's, its ⟳'s) shows over the row, or under it
+        // where the block has too little room over the row (its top rows) or
+        // `under` asks for it.
+        _placeTip(row, tip, under) {
             const inner = this.drawer.firstElementChild;
             if (!tip || !row || !inner) return;
             const room = row.getBoundingClientRect().top - inner.getBoundingClientRect().top;
-            tip.classList.toggle('below', room < tip.getBoundingClientRect().height + 4);
+            tip.classList.toggle('below', !!under || room < tip.getBoundingClientRect().height + 4);
         }
 
         // A message gone with the redraw is put back at the pane's foot and
@@ -603,79 +726,38 @@
             ], { duration: 200, easing: 'ease-in' }).finished.catch(() => {}).then(() => el.remove());
         }
 
-        _yearsOpen() {
-            const list = this.drawer && this.drawer.querySelector('.ai-years');
-            return !!list && list.classList.contains('open');
-        }
-
-        // The AI row and where its year button stands in it, in an open drawer.
-        _yearBox() {
-            const row = this.isOpen && this.panes.ai && this.panes.ai.querySelector('.ai-row');
-            const btn = row && row.querySelector('.ai-year');
-            if (!btn) return null;
-            const r = row.getBoundingClientRect(), b = btn.getBoundingClientRect();
-            return { row, btn, h: r.height, x: b.left - r.left, y: b.top - r.top };
-        }
-
-        // A year that no longer fits beside the name wraps under it (popup.css),
-        // and one that fits again comes back up. The redraw would jump there, so
-        // the row grows or shrinks to its new height and the button flies from
-        // its old place into the new one.
-        _moveYear(was) {
-            const now = this._yearBox();
-            if (!was || !now || was.y === now.y || !now.row.animate || reduceMotion()) return;
-            const timing = { duration: 220, easing: 'ease' };
-            now.row.animate([{ height: was.h + 'px' }, { height: now.h + 'px' }], timing);
-            now.btn.animate([{ transform: `translate(${was.x - now.x}px, ${was.y - now.y}px)` }, { transform: 'none' }], timing);
-        }
-
-        // The year list under its button, against its right edge, at least
-        // as wide. Its box goes no lower than the block's bottom and
-        // scrolls past that, so the block never grows for it.
-        _placeYears() {
-            const list = this.drawer.querySelector('.ai-years');
-            const box = list && list.querySelector('.ai-years-box');
-            const year = this.drawer.querySelector('.ai-year');
-            const inner = this.drawer.firstElementChild;
-            if (!box || !year || !inner) return;
-            const p = this.panes.ai.getBoundingClientRect();
-            const y = year.getBoundingClientRect();
-            const top = y.bottom + 4;
-            list.style.top = (top - p.top) + 'px';
-            list.style.right = (p.right - y.right) + 'px';
-            list.style.minWidth = y.width + 'px';
-            const floor = inner.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(inner).borderBottomWidth) || 0) - 6;
-            box.style.maxHeight = Math.max(48, floor - top) + 'px';
-        }
-
-        // The year list unfolds as it fades in, and back (popup.css .ai-years).
-        // It opens scrolled to the picked year.
-        _showYears(open) {
-            const list = this.drawer && this.drawer.querySelector('.ai-years');
-            const year = this.drawer && this.drawer.querySelector('.ai-year');
-            if (!list || !year) return;
-            if (open) this._placeYears();
-            list.classList.toggle('open', open);
-            year.setAttribute('aria-expanded', String(open));
-            if (open) {
-                const sel = list.querySelector('.ai-opt.selected');
-                const box = list.querySelector('.ai-years-box');
-                if (sel && box) box.scrollTop = sel.offsetTop - box.offsetTop - (box.clientHeight - sel.offsetHeight) / 2;
-                if (sel) sel.focus({ preventScroll: true });
+        // Opens folder `f` and shuts the one open ('' shuts it). The AI
+        // folder's opening folds all under it into the "…" row, and back.
+        // The pick is kept for the next drawer.
+        // A folder that opens has shown its updated lists, and its dot goes as it shuts.
+        _setFolder(f) {
+            const was = this._openFolder();
+            this.folder = f;
+            try {
+                chrome.storage.local.set({ [FOLDER_KEY]: f }, () => void chrome.runtime.lastError);
+            } catch (e) { /* no storage left in this tab */ }
+            const open = this._openFolder();
+            if (was && was !== open) this._stay.delete(folderKey(was));
+            if (open) this._see(open, this._folderLists(open));
+            for (const el of this.drawer.querySelectorAll('.folder')) {
+                const on = el.dataset.folder === open;
+                el.classList.toggle('open', on);
+                el.querySelector(':scope > .folder-row').setAttribute('aria-expanded', String(on));
+                this._fold(el.querySelector(':scope > .fold'), on);
             }
+            this._fold(this.drawer.querySelector('.more-fold'), open === AI);
+            this._fold(this.drawer.querySelector('.rest-fold'), open !== AI);
+            for (const g of [AI, ...FOLDERS, MORE]) this._syncDot(folderKey(g));
         }
 
-        _pickYear(bucket) {
-            if (!bucket || bucket === this.bucket) { this._showYears(false); return; }
-            this.bucket = bucket;
-            this.msg.ai = '';
-            this._render();
-            // The redrawn list is laid out open first, so the shut is a transition.
-            const list = this.drawer.querySelector('.ai-years');
-            if (list) list.getBoundingClientRect();
-            this._showYears(false);
-            const year = this.drawer.querySelector('.ai-year');
-            if (year) year.focus({ preventScroll: true });
+        // A fold opens or shuts (popup.css .fold), out of reach while shut.
+        // It clips its rows until it is open (the transitionend handler).
+        _fold(el, on) {
+            if (!el || el.classList.contains('on') === on) return;
+            el.classList.remove('open-done');
+            el.classList.toggle('on', on);
+            el.inert = !on;
+            if (on && reduceMotion()) el.classList.add('open-done');
         }
 
         // A list just added: a copy of its row shrinks into the job count on
@@ -693,7 +775,6 @@
             const row = this.panes[name].querySelector(`.list-row[data-key="${CSS.escape(key)}"]`);
             const from = row && row.getBoundingClientRect();
             const copy = row && row.cloneNode(true);
-            const appids = this._appids(key);
             this._staging.add(key);
             this.msg[name] = '';
             const btn = row && row.querySelector('.list-add');
@@ -701,7 +782,7 @@
             const release = this.opts.holdCount();
             let outcome = null;
             try {
-                outcome = await this.store.stagePreset(key, appids, this._rev(key));
+                outcome = await this.opts.stage(key);
             } catch (e) {
                 console.warn('[ILAP] built-in list staging failed:', e);
             }
@@ -710,6 +791,28 @@
             release(added);
             this._staging.delete(key);
             if (outcome && outcome.kind === 'full') this.msg[name] = t('undo_msg_full');
+            await this.refresh().catch((e) => console.warn('[ILAP] built-in lists unavailable:', e));
+        }
+
+        // The ⟳ pressed. Turned on for a list on offer, it queues the list
+        // at once, as its + would. One in the queue or run at this version
+        // waits for the update that changes it.
+        async _toggleAuto(name, key) {
+            if (this.masterOff || !this.data) return;
+            // Flipped before the write, so a second press reads the first.
+            const on = !this.auto.has(key);
+            if (on) this.auto.add(key); else this.auto.delete(key);
+            try {
+                await this.marks.setAuto(key, on);
+            } catch (e) {
+                console.warn('[ILAP] list auto-update not stored:', e);
+                if (on) this.auto.delete(key); else this.auto.add(key);
+                return;
+            }
+            if (on && !this._state(key)) {
+                await this._stage(name, key);
+                return;
+            }
             await this.refresh().catch((e) => console.warn('[ILAP] built-in lists unavailable:', e));
         }
     }

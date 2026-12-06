@@ -56,6 +56,17 @@ test.describe('i18n — dictionary integrity (unit)', () => {
         }
     });
 
+    test('the button menu rows mark one part to colour, in every translation', () => {
+        // src/curator/menu.js colours the *…* part: the review type, or Already Played.
+        const marked = enKeys.filter(k => /\*[^*]+\*/.test(DICT.en[k]));
+        expect(marked.length).toBe(5);
+        for (const key of marked) {
+            for (const loc of Object.keys(DICT)) {
+                expect(DICT[loc][key], `${loc}.${key}`).toMatch(/^[^*]*\*[^*]+\*[^*]*$/);
+            }
+        }
+    });
+
     test('every LANGUAGES entry has a DICT bundle (picker never offers a dead locale)', () => {
         const dead = i18n.getLanguages().filter(l => !l.translated).map(l => l.code);
         expect(dead).toEqual([]);
