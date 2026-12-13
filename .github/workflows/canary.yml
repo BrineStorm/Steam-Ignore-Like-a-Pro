@@ -5,7 +5,7 @@
 #
 # It runs on a schedule because that is the failure mode it exists for: Steam
 # reshuffles its markup on its own calendar, not on our commits, and a green
-# repo can sit next to a broken extension for weeks. Weekly, plus a manual
+# repo can sit next to a broken extension for weeks. Daily, plus a manual
 # trigger for the morning after a sale or fest rolls out.
 #
 # The suites that would catch the rest of the drift — the Discovery Queue modal,
@@ -16,9 +16,9 @@ name: canary
 
 on:
   schedule:
-    # Mondays, 06:17 UTC. Off the hour on purpose: the top of the hour is when
+    # Every day, 06:17 UTC. Off the hour on purpose: the top of the hour is when
     # GitHub queues the most cron jobs, and scheduled runs get delayed there.
-    - cron: '17 6 * * 1'
+    - cron: '17 6 * * *'
   workflow_dispatch:
 
 # Read-only, like units.yml, and third-party actions are pinned to a commit SHA

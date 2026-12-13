@@ -47,6 +47,9 @@ const { loadSteamNet } = require('../_steam-net.js');
 // on sale for years with no age gate: the DLC checks below need one.
 const DLC_GAME = '281990';  // Stellaris
 
+// A game whose page sells bundles, for years and with no age gate.
+const BUNDLE_GAME = '620';  // Portal 2
+
 // The review-summary colours src/explore-queue/utils.js classifies by: a game is
 // only IGNORE-worthy when a row colour matches MIXED or NEGATIVE, and anything
 // unrecognised is treated as SPARE. That is the dangerous failure mode this
@@ -309,16 +312,21 @@ test.describe('Steam markup canary', () => {
             .toBeAttached();
     });
 
-    // A bundle's or package's page mounts the pack button at the top of
-    // .page_title_area and names the job after its .pageheader. A bundle is found
-    // live, from the search's Bundles category.
-    test('bundle page still exposes the title area and its header', async ({ page }) => {
-        await page.goto('/search/?category1=996', { waitUntil: 'domcontentloaded' });
-        const href = await page.locator('a.search_result_row[href*="/bundle/"]').first().getAttribute('href');
-        expect(href, 'no /bundle/ row in the Bundles category of the search').toMatch(/\/bundle\/\d+/);
+    // A bundle's page mounts the pack button in the <h2> before its list of games
+    // and names the job after .pageheader (pageTarget). A bundle is found live, from
+    // the page of a game it sells: the search has no Bundles category any more.
+    test('bundle page still exposes the list heading and the title', async ({ page }) => {
+        await page.goto(`/app/${BUNDLE_GAME}/`, { waitUntil: 'domcontentloaded' });
+        const link = page.locator('a[href*="/bundle/"]').first();
+        await expect(link, `no /bundle/ link on the page of ${BUNDLE_GAME} — pick another game if it left its bundles`)
+            .toBeAttached();
+        const href = await link.getAttribute('href');
         await page.goto(href, { waitUntil: 'domcontentloaded' });
+        await expect(page.locator('h2:has(~ .bundle_package_item)').first(),
+            `no <h2> before .bundle_package_item on ${href} — the pack button has nowhere to mount`)
+            .toBeAttached();
         const header = page.locator('.page_title_area .pageheader').first();
-        await expect(header, `.page_title_area .pageheader is gone from ${href} — the pack button has nowhere to mount`)
+        await expect(header, `.page_title_area .pageheader is gone from ${href} — the job has no name`)
             .toBeAttached();
         expect(((await header.textContent()) || '').trim().length, 'the bundle header is empty — the job has no name')
             .toBeGreaterThan(0);

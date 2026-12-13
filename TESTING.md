@@ -15,7 +15,7 @@ The extension is tested in layers. Pure logic runs as Node unit tests, which CI 
 | Firefox | The store-page suites in Gecko | a saved session, a free desktop | as the Chromium E2E | `npm run test:ff` (about 40 min) |
 | By hand | The native context menu stays shut at press on Linux and macOS | a Linux desktop, WSLg or a Mac | real ignores, roll back by hand | [docs/manual-menu-check.md](docs/manual-menu-check.md) |
 
-CI runs the units and the offline panel specs on every push (`.github/workflows/units.yml`) and the canary weekly (`.github/workflows/canary.yml`). The panel specs are allowed to fail there until their first runs on a Linux runner are seen green, since they were written against Windows fonts. The rest needs a signed-in Steam session and runs locally.
+CI runs the units and the offline panel specs on every push (`.github/workflows/units.yml`) and the canary daily (`.github/workflows/canary.yml`). The panel specs are allowed to fail there until their first runs on a Linux runner are seen green, since they were written against Windows fonts. The rest needs a signed-in Steam session and runs locally.
 
 ## Quick start
 
