@@ -264,14 +264,16 @@ test.describe('Manual Ignore — the gesture trail', () => {
         const trails = await spyTrails(page);
         await gotoSearch(page, context);
         const { link } = await pickFirstRow(page);
+        // Centred, so a row further down still has the swipe's release inside the window.
+        await link.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         const box = await link.boundingBox();
         const y0 = await page.evaluate(() => window.scrollY);
-        await rightClickSwipe(page, link, 120, 400);
+        await rightClickSwipe(page, link, 90, 300);
 
         await expect.poll(async () => (await trails()).length).toBe(1);
         const [t] = await trails();
         expect(t.to[1]).toBeCloseTo(box.y + y0 + box.height, 0);
-        expect((t.to[1] - t.from[1]) / (t.to[0] - t.from[0])).toBeCloseTo(400 / 120, 1);
+        expect((t.to[1] - t.from[1]) / (t.to[0] - t.from[0])).toBeCloseTo(300 / 90, 1);
     });
 
     test('a gesture let go after Steam dropped its hover preview draws on the capsule under it', async ({ page }) => {
