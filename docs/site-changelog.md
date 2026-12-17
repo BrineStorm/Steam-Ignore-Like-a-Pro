@@ -8,7 +8,6 @@ markdown inside.
 ## 1.4.2
 - Fix for Steam sales. The Discovery Queue helpers refused to move a queue forward during a sale with queue rewards, even after you had gone through a queue yourself.
 - Removed the sale reward check behind that lock. During such a sale, a queue that a helper goes through can count towards the rewards.
-- The extension no longer reads your Steam web API token from the store page.
 
 ## 1.4.1
 - Auto-update for built-in lists. A ⟳ button on a list's row runs the list by itself after each extension update that changes it, and a run also un-ignores the games an update dropped from the list.

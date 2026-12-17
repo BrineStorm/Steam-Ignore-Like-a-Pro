@@ -14,7 +14,6 @@ tracked file is one more thing that can quietly stop being true.
   had gone through a queue yourself.
 - Removed the sale reward check behind that lock. During such a sale, a queue that a helper goes
   through can count towards the rewards.
-- The extension no longer reads your Steam web API token from the store page.
 
 ## 1.4.1
 
