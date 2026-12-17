@@ -50,6 +50,25 @@ test('plain link with no cover-art container: falls back to the link itself', ()
     expect(result.type).toBe('grid');
 });
 
+// Between two slides a tag page's carousel has only its hidden link. A mark on
+// the carousel would stay over every later slide. Any other wrapper with no art
+// still takes the mark itself.
+test('a carousel with no art yet takes no mark, another bare wrapper does', () => {
+    const wrapper = (cls) => ({
+        classList: { contains: (c) => c === cls },
+        querySelector: () => null, querySelectorAll: () => [],
+    });
+    const linkIn = (w) => ({
+        tagName: 'A', getAttribute: () => 'https://store.steampowered.com/app/10/',
+        querySelector: () => null,
+        closest: (sel) => (sel.includes('contenthubmaincarousel') ? w : null),
+    });
+    const generic = new (loadProvider())().strategies.find((s) => s.name === 'Generic Wrapper');
+    expect(generic.resolve(linkIn(wrapper('contenthubmaincarousel')))).toBe(null);
+    const plain = wrapper('game_capsule');
+    expect(generic.resolve(linkIn(plain))).toMatchObject({ element: plain, type: 'standard' });
+});
+
 // coverOf: where the AI mark and the shot land on a capsule. A row many times
 // wider than tall (a search or bundle row, a home tab row) takes its cover's
 // box, so nothing lands over its title or price. Anything else is the host.

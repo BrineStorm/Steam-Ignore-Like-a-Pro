@@ -20,7 +20,7 @@
     // manifests' version.
     const MENUS = Object.freeze({
         gear: Object.freeze({ since: '1.4.1', rows: Object.freeze(['trail', 'dlc', 'lang']) }),
-        ai: Object.freeze({ since: '1.4.1', rows: Object.freeze(['removed', 'max']) }),
+        ai: Object.freeze({ since: '1.4.2', rows: Object.freeze(['removed']) }),
     });
 
     // a > b for dotted versions ('1.10.0' > '1.9.2').

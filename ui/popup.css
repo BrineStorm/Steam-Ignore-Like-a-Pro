@@ -890,8 +890,6 @@ select option { background: var(--menu); color: #fff; }
     content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: .15em;
     border-radius: 50%; background: var(--accent);
 }
-/* Max's name is centred under its tick: the dot stands beside it. */
-.ai-level-name.news::after { position: absolute; left: 100%; top: 50%; margin: -3px 0 0 3px; }
 #tabbar { position: relative; display: flex; flex: 2 1 0; min-width: 0; }
 .tab {
     position: relative; flex: 1 1 0; min-width: 0; height: 34px; margin: 0; padding: 0;
@@ -1456,13 +1454,20 @@ select option { background: var(--menu); color: #fff; }
 .ai-max-info .ai-keep { margin: 6px -4px 0; }
 .ai-opts.ai-max .ai-high { opacity: 0; visibility: hidden; }
 .ai-opts.ai-max .ai-max-info { opacity: 1; visibility: visible; }
+/* The third box is out under HIGH: it leaves the flow as it fades, then
+   stands over the box above, so it adds no scroll under the pane. */
+.ai-high .ai-check:has([data-keep="removed"]) { transition: opacity .2s ease, visibility .2s ease; }
+.ai-opts.ai-under-high .ai-high .ai-check:has([data-keep="removed"]) {
+    position: absolute; left: 0; right: 0; opacity: 0; visibility: hidden; transform: translateY(-100%);
+    transition: opacity .2s ease, visibility .2s ease, transform 0s .2s;
+}
 /* Off HIGH and MAX the shot is dimmed. */
 .ai-shot-row { transition: opacity .2s ease, visibility .2s ease; }
 .ai-shot-row.ai-dim { opacity: .45; pointer-events: none; }
 /* One rule per engine's thumb: a pseudo-element a browser does not know
    drops the whole rule. */
 @media (prefers-reduced-motion: reduce) {
-    .ai-level-tick, .ai-level-ghost, .level-ok, .ai-level-hint, .ai-shot-row, .ai-high, .ai-opts.ai-max .ai-high, .ai-max-info { transition: none; }
+    .ai-level-tick, .ai-level-ghost, .level-ok, .ai-level-hint, .ai-shot-row, .ai-high, .ai-opts.ai-max .ai-high, .ai-max-info, .ai-opts .ai-high .ai-check:has([data-keep="removed"]) { transition: none; }
     .level-ok > span, .level-ok .ok-check path { transition: none; }
     :is(#ai-level, #tags-level)::-webkit-slider-thumb { transition: none; }
     :is(#ai-level, #tags-level)::-moz-range-thumb { transition: none; }

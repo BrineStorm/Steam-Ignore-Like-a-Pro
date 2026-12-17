@@ -16,13 +16,16 @@ async function openSettings(page, context) {
     await expect(page.locator('#popup-root')).toHaveClass(/\bset-in\b/);
 }
 
-// Every frame for `ms` from now: the panel's height and clip, where the
+// Every frame for `ms` from now, and on until the slide has settled (a busy
+// machine starts the click late): the panel's height and clip, where the
 // screen and the panel's own content stand, and the screen's opacity.
 const sampleSlide = (page, ms = 700) => page.evaluate((ms) => new Promise((resolve) => {
     const panel = document.getElementById('popup-root');
     const layer = document.getElementById('settings-layer');
     const main = document.getElementById('ui-wrapper');
     const out = [];
+    const state = () => `${panel.classList.contains('set-in')} ${layer.hidden}`;
+    const from = state();
     const t0 = performance.now();
     const tick = () => {
         const p = panel.getBoundingClientRect();
@@ -32,7 +35,10 @@ const sampleSlide = (page, ms = 700) => page.evaluate((ms) => new Promise((resol
             main: getComputedStyle(main).display === 'none' ? null : main.getBoundingClientRect().left - p.left,
             fade: layer.hidden ? null : parseFloat(getComputedStyle(layer).opacity),
         });
-        if (performance.now() - t0 < ms) requestAnimationFrame(tick); else resolve(out);
+        const took = performance.now() - t0;
+        const settled = panel.classList.contains('set-in') || layer.hidden;
+        const done = settled && state() !== from;
+        if (took < ms || (!done && took < 10000)) requestAnimationFrame(tick); else resolve(out);
     };
     requestAnimationFrame(tick);
 }), ms);

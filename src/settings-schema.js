@@ -41,6 +41,13 @@
         // The AI note on a game page folded to the flag on the header image,
         // for every game page. Off unless true (manual-ignore/ai-page.js).
         AI_NOTE_COLLAPSED: 'ilap_ai_note_collapsed',
+        // The block on Steam's search page (src/ai-search.js): AI games hidden
+        // from the results (read through aiSearchHideOf), the block folded, and
+        // the block used once, which ends the pulse on its hiding box. The last
+        // two are off unless true.
+        AI_SEARCH_HIDE: 'ilap_ai_search_hide',
+        AI_SEARCH_COLLAPSED: 'ilap_ai_search_collapsed',
+        AI_SEARCH_SEEN: 'ilap_ai_search_seen',
         // A game the extension ignores takes its DLCs along (src/dlc.js).
         // On unless set to false (isOn).
         DLC_FOLLOW: 'ilap_dlc_follow',
@@ -89,18 +96,26 @@
     const AI_KEEP_KEYS = Object.freeze({
         translation: KEYS.AI_KEEP_TRANSLATION, ingame: KEYS.AI_KEEP_INGAME, removed: KEYS.AI_KEEP_REMOVED,
     });
-    // The boxes as stored in `d`, each off unless true.
+    // The kinds kept out of the AI lists, as stored in `d`, each off unless
+    // true. The `removed` switch reads the other way: on, it goes on ignoring
+    // such games (ui/popup_ai.js tickOf), so it is on while nothing is stored.
     const aiKeepOf = (d) => ({
         translation: d[KEYS.AI_KEEP_TRANSLATION] === true,
         ingame: d[KEYS.AI_KEEP_INGAME] === true,
         removed: d[KEYS.AI_KEEP_REMOVED] === true,
     });
-    // The AI tab's boxes each stored level sets as it is applied (OFF leaves them).
+    // Whether Steam's search hides AI games: as the user set the box, else on at
+    // HIGH and MAX. Applying one of the two clears what was set
+    // (ui/popup_ai.js), so the box is on.
+    const aiSearchHideOf = (d) => (typeof d[KEYS.AI_SEARCH_HIDE] === 'boolean'
+        ? d[KEYS.AI_SEARCH_HIDE] : normalizeAiLevel(d[KEYS.AI_LEVEL]) >= AI_LEVELS.HIGH);
+    // The AI tab's boxes each stored level sets as it is applied (OFF leaves them,
+    // but for the removed one, ui/popup_ai.js _move).
     const AI_LEVEL_KEEP = Object.freeze({
         [AI_LEVELS.LOW]: Object.freeze({ translation: false, ingame: false, removed: false }),
         [AI_LEVELS.MEDIUM]: Object.freeze({ translation: true, ingame: true, removed: false }),
         [AI_LEVELS.HIGH]: Object.freeze({ translation: true, ingame: true, removed: false }),
-        [AI_LEVELS.MAX]: Object.freeze({ translation: true, ingame: true, removed: true }),
+        [AI_LEVELS.MAX]: Object.freeze({ translation: true, ingame: true, removed: false }),
     });
 
     // The HIGH level's shot styles, in the AI tab's order (manual-ignore/shot.js).
@@ -187,7 +202,7 @@
     window.ILAP = window.ILAP || {};
     window.ILAP.Settings = Object.freeze({
         KEYS, DEFAULTS, Q_MODES, GESTURES, BINDINGS, OFF, UNIGNORE_KEYS, SHOTS, SHOT_EMOJI, SHOT_EMOJI_WINTER, AI_LEVELS, AI_LEVEL_KEEP, AI_KEEP_KEYS,
-        isOn, aiKeepOf, normalizeShortcut, normalizeUnignore, normalizeShot, normalizeShotEmoji, normalizeAiLevel,
+        isOn, aiKeepOf, aiSearchHideOf, normalizeShortcut, normalizeUnignore, normalizeShot, normalizeShotEmoji, normalizeAiLevel,
         normalizeTagLevel, normalizeTagIds, MAX_TAGS, DEFAULT_TAG_IDS,
         normalizeTagTop, TAG_TOP_MAX, DEFAULT_TAG_TOP,
     });

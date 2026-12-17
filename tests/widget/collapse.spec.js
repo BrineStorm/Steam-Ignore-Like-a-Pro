@@ -85,7 +85,7 @@ test.describe('on-page widget — collapse to chevron', () => {
         const chevron = page.locator('.ilap-chevron');
         await expect(chevron).toHaveClass(/\bnews\b/);
         await expect(page.locator('.ilap-chevron .ilap-news-dot')).toHaveCSS('opacity', '1');
-        await setExtensionStorage(context, { ilap_news_seen: { gear: '1.4.1', ai: '1.4.1' } });
+        await setExtensionStorage(context, { ilap_news_seen: { gear: '1.4.1', ai: '1.4.2' } });
         await expect(chevron).not.toHaveClass(/\bnews\b/);
     });
 

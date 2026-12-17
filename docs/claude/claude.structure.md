@@ -33,12 +33,13 @@ Steam-Ignore-Like-a-Pro/
 │   ├── ignore-log.js            # ILAP.IgnoreLog: chunked, timestamped log of every extension ignore (cap 20000), the undo data source
 │   ├── undo-service.js          # ILAP.UndoService: stages an undo job from a log snapshot (count or time scope)
 │   ├── undo-page.js             # The popup's ⟲ button and droplist (Games only) on /account/notinterested/. Boots itself
+│   ├── ai-search.js             # "Narrow by AI usage" on /search/: the AI tab's slider and boxes, and the box that hides AI games. In the page's language, the panel's where we have no words. Boots itself
 │   ├── surface.js               # ILAP.Surface: ilap_surface_mode (widget|popup), Steam-client UA detect, Ctrl+Alt+Shift+I escape hotkey
 │   ├── i18n.js                  # ILAP.t / ILAP.i18n: every UI string (DICT per language) and the language picker's list
 │   ├── news.js                  # ILAP.News: the news dots' table (bumped by hand at a release) and ilap_news_seen helpers
 │   ├── news-badge.js            # Background only: the blue dot on the toolbar icon while a menu has news in popup surface mode
 │   ├── background.js            # Chromium MV3 service worker: hosts a CuratorQueueDrainer that drains with no Steam tab open. Replaced by an empty background-test.js in --test builds
-│   ├── migrate.js               # Profile migrations (onInstalled/onStartup surface default, news seen marks, reap of the sessionid cache where there is no SW drain)
+│   ├── migrate.js               # Profile migrations (onInstalled/onStartup surface default, news seen marks, the hidden removed-disclosure box, reap of the sessionid cache where there is no SW drain)
 │   ├── queue-common/            # Shared by the two queue helpers (Discovery Queue, Classic Discovery Queue)
 │   │   ├── steam-palette.js     # ILAP.SteamPalette: Steam's review-score shades, the one table both classifiers read
 │   │   └── automation-notice.js # ILAP.AutomationNotice.confirmOnce(): the one-time SSA 4.C notice before the first DQ Start / EQ Run
@@ -98,7 +99,7 @@ Steam-Ignore-Like-a-Pro/
 │   ├── popup_tabs.js            # ILAP_Tabs: the tab line, its drop-down panel, the settings screen slide, resize/fold motion helpers
 │   ├── popup_news.js            # ILAP_News: paints the news dots, marks a menu seen
 │   ├── popup_presets.js         # ILAP_Presets: the built-in lists drawer (folders, counts, +, ⟳, blue dots)
-│   ├── popup_ai.js              # ILAP_AiTab: the AI tab (level slider, keep boxes, MAX switch)
+│   ├── popup_ai.js              # ILAP_AiLevel (the level slider, also src/ai-search.js's) and ILAP_AiTab: the AI tab (keep boxes, MAX switch)
 │   ├── popup_tags.js            # ILAP_TagsTab: the Tags tab (level, tag search, chips)
 │   ├── popup_queue_rows.js      # ILAP_QueueRows: what a job's strip says, no DOM
 │   ├── popup_queue.js           # ILAP_Queue: the ignore queue window
@@ -232,6 +233,8 @@ Steam-Ignore-Like-a-Pro/
     │   ├── ai-browse.unit.spec.js           # AiBrowse
     │   ├── ai-browse.spec.js                # Browsing level E2E on our own page on the store origin
     │   ├── ai-marks.unit.spec.js            # AiMarks scan cost
+    │   ├── ai-search.spec.js                # The search page's AI block on our own page at /search/
+    │   ├── ai-search.unit.spec.js           # isAiRow, gameOfDemo and SearchBlock's dependencies
     │   ├── ai-flag.spec.js                  # The AI flag in Steam's flag geometry
     │   ├── ai-page.spec.js                  # The AI note on a game page
     │   ├── ai-page.unit.spec.js             # AiPageNote.verdict
@@ -391,7 +394,8 @@ Steam-Ignore-Like-a-Pro/
 79. ui/popup_main.js
 80. src/widget/main.js
 81. src/manual-ignore/list-frame.js     builds explore-queue/ui.js's ActionUI and reads popup_presets.js's list names
-82. src/undo-page.js                    last, because it cuts popup_markup.js's undo nodes and runs popup_undo.js's ILAP_Undo
+82. src/undo-page.js                    cuts popup_markup.js's undo nodes and runs popup_undo.js's ILAP_Undo
+83. src/ai-search.js                    last, because it builds popup_ai.js's ILAP_AiLevel and shows tips through manual-ignore/ui.js's pageTips
     css: styles/styles.css
 ```
 

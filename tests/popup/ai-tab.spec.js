@@ -12,10 +12,11 @@ const {
 const { colours, gap, rgb } = require('../_pixels.js');
 
 // The AI tab (ui/popup_ai.js): the level slider with its tick
-// and the shot droplist of HIGH and MAX, and the three boxes that keep AI games
-// of a kind out of the AI lists (data/presets.json → aikeep and airemoved). Driven through the popup window only. The
-// test build's service worker is empty, so a staged list is never drained. What
-// a level does on a store page is manual-ignore/ai-browse.spec.js's.
+// and the shot droplist of HIGH and MAX, and the three boxes that say which
+// kinds of AI games the AI lists have (data/presets.json → aikeep and
+// airemoved). Driven through the popup window only. The test build's service
+// worker is empty, so a staged list is never drained. What a level does on a
+// store page is manual-ignore/ai-browse.spec.js's.
 
 const DATA = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'presets.json'), 'utf8'));
 const KEEP = DATA.aikeep || { translation: [], ingame: [] };
@@ -46,6 +47,8 @@ async function openAiTab(page) {
         const b = await pane.boundingBox();
         return a.y === b.y && a.height === b.height;
     }).toBe(true);
+    // Nor while the panel still opens: a hover scrolls what it clips.
+    await expect(page.locator('#tab-panel')).not.toHaveClass(/\bmoving\b/);
 }
 
 async function openDrawerOn(page, bucket) {
@@ -73,7 +76,7 @@ test.afterEach(async ({ context }) => {
 test.describe('Popup — AI tab', () => {
     test.skip(!BUCKET || BUCKET.n === 0, 'needs an AI year with games kept for translation in data/presets.json');
 
-    test('the level starts at Low with the crossed-out AI and its animation on, the three boxes start clear', async ({ page, context }) => {
+    test('the level starts at Low with the crossed-out AI and its animation on, its two boxes clear and High\'s ticked', async ({ page, context }) => {
         await openPopup(page, context);
         await openAiTab(page);
         const pane = page.locator('#ai-tab-pane');
@@ -94,7 +97,8 @@ test.describe('Popup — AI tab', () => {
         await expect(pane.getByRole('radiogroup')).toHaveAccessibleName('Shot:');
         await expect(pane.locator('input[data-keep="translation"]')).not.toBeChecked();
         await expect(pane.locator('input[data-keep="ingame"]')).not.toBeChecked();
-        await expect(pane.locator('.ai-high input[data-keep="removed"]')).not.toBeChecked();
+        await expect(pane.locator('.ai-high input[data-keep="removed"]')).toBeChecked();
+        await expect(pane.locator('.ai-check').nth(2), 'High\'s and Max\'s alone').toBeHidden();
         await expect(pane.locator('.ai-check').nth(0)).toContainText('Keep games that use AI only for translation');
         await expect(pane.locator('.ai-check').nth(1)).toContainText('Keep games with AI inside the game');
         // The in-game box's note is a tooltip, a second after the hover, tied to its switch.
@@ -104,7 +108,7 @@ test.describe('Popup — AI tab', () => {
         await expect(tip).toBeHidden();
         await pane.locator('.ai-check').nth(1).hover();
         await expect(tip).toBeVisible({ timeout: 3000 });
-        await expect(pane.locator('.ai-check').nth(2)).toContainText('Keep games whose developer removed the AI disclosure');
+        await expect(pane.locator('.ai-check').nth(2)).toContainText('Keep ignoring games that removed their AI disclosure');
         await expect(pane.locator('.ai-high .ai-keep')).not.toContainText('These apply');
     });
 
@@ -213,7 +217,7 @@ test.describe('Popup — AI tab', () => {
         // MEDIUM sets the first two boxes, shown at once, stored with the tick only.
         await expect(pane.locator('input[data-keep="translation"]')).toBeChecked();
         await expect(pane.locator('input[data-keep="ingame"]')).toBeChecked();
-        await expect(pane.locator('.ai-high input[data-keep="removed"]')).not.toBeChecked();
+        await expect(pane.locator('.ai-high input[data-keep="removed"]')).toBeChecked();
         await expect(pane.locator('#ai-level-ok')).toHaveClass(/shown/);
         expect(await offCentre()).toBeLessThanOrEqual(0.5);
         await page.waitForTimeout(300);
@@ -257,6 +261,7 @@ test.describe('Popup — AI tab', () => {
         await expect(pane).toBeVisible();
         await expect(pane.locator('#ai-level')).toHaveValue('1');
         await expect(pane.locator('input[data-keep="ingame"]')).toBeChecked();
+        await setExtensionStorage(context, { ilap_ai_search_hide: false });
         await pane.locator('.ai-level-tick[data-level="3"]').click();
         await pane.locator('.ai-check:has(input[data-keep="translation"])').click();
         await expect(pane.locator('input[data-keep="translation"]')).not.toBeChecked();
@@ -265,6 +270,8 @@ test.describe('Popup — AI tab', () => {
         await pane.locator('#ai-level-ok').click();
         await expect.poll(() => getExtensionStorage(context, ['ilap_ai_level', 'ilap_ai_keep_translation', 'ilap_ai_keep_ingame']))
             .toEqual({ ilap_ai_level: 3, ilap_ai_keep_translation: false, ilap_ai_keep_ingame: true });
+        // The search page's hiding box is on again (Settings.aiSearchHideOf).
+        expect((await getExtensionStorage(context, 'ilap_ai_search_hide')).ilap_ai_search_hide).toBeNull();
         await expect(pane.locator('.ai-shot-row')).not.toHaveClass(/ai-dim/);
     });
 
@@ -305,7 +312,7 @@ test.describe('Popup — AI tab', () => {
         // Max's own switches: its lists, on unless switched off, and the third box, on by default.
         await expect(info.locator('.ai-check').nth(0)).toContainText('Add every built-in AI list to the ignore queue');
         await expect(info.locator('#ai-max-drain')).toBeChecked();
-        await expect(info.locator('.ai-check').nth(1)).toContainText('Keep games whose developer removed the AI disclosure');
+        await expect(info.locator('.ai-check').nth(1)).toContainText('Keep ignoring games that removed their AI disclosure');
         await expect(info.locator('input[data-keep="removed"]')).toBeChecked();
         await expect.poll(async () => (await pane.boundingBox()).height).toBeLessThan(before.height - 10);
         // Back down, the shot and the boxes are there again.
@@ -319,12 +326,12 @@ test.describe('Popup — AI tab', () => {
         expect((await getExtensionStorage(context, 'ilap_curator_queue')).ilap_curator_queue).toBeUndefined();
         await pane.locator('#ai-level-ok').click();
         await expect.poll(() => getExtensionStorage(context, ['ilap_ai_level', 'ilap_ai_keep_translation', 'ilap_ai_keep_ingame', 'ilap_ai_keep_removed']))
-            .toEqual({ ilap_ai_level: 4, ilap_ai_keep_translation: true, ilap_ai_keep_ingame: true, ilap_ai_keep_removed: true });
+            .toEqual({ ilap_ai_level: 4, ilap_ai_keep_translation: true, ilap_ai_keep_ingame: true, ilap_ai_keep_removed: false });
         // One AI list at a time, less the games the boxes keep (src/ai-max.js).
         await expect.poll(async () => ((await getExtensionStorage(context, 'ilap_curator_queue')).ilap_curator_queue || []).length).toBe(1);
         const job = (await getExtensionStorage(context, 'ilap_curator_queue')).ilap_curator_queue[0];
         expect(job.curatorId).toMatch(/^preset_ai_/);
-        expect(job.presetRev).toBe(DATA.rev[job.presetKey] + '+t+l+r');
+        expect(job.presetRev).toBe(DATA.rev[job.presetKey] + '+t+l');
         expect(job.byMax).toBe(true);
     });
 
@@ -359,10 +366,11 @@ test.describe('Popup — AI tab', () => {
         await expect.poll(async () => ((await getExtensionStorage(context, 'ilap_curator_queue')).ilap_curator_queue || []).map(j => j.id))
             .toEqual(['vr']);
         expect(await getExtensionStorage(context, ['ilap_ai_level', 'ilap_ai_max_drain'])).toEqual({ ilap_ai_level: 4, ilap_ai_max_drain: false });
-        // The third box on Max's pane is the one under High's shot.
+        // The third box on Max's pane is the one under High's shot. Cleared, it
+        // keeps such games out of the lists.
         await page.locator('#ai-tab-pane .ai-max-info .ai-check:has(input[data-keep="removed"])').click();
         await expect.poll(async () => (await getExtensionStorage(context, 'ilap_ai_keep_removed')).ilap_ai_keep_removed).toBe(true);
-        await expect(page.locator('#ai-tab-pane .ai-high input[data-keep="removed"]')).toBeChecked();
+        await expect(page.locator('#ai-tab-pane .ai-high input[data-keep="removed"]')).not.toBeChecked();
         await drain.click();
         await expect.poll(async () => ((await getExtensionStorage(context, 'ilap_curator_queue')).ilap_curator_queue || [])
             .filter(j => j.byMax).length).toBe(1);
@@ -479,13 +487,34 @@ test.describe('Popup — AI tab', () => {
         await expect(slider).toHaveValue('3');
     });
 
-    test('Max from a stored High keeps its first two boxes, and the third is each level\'s own', async ({ page, context }) => {
-        await setExtensionStorage(context, { ilap_ai_level: 3, ilap_ai_keep_translation: false, ilap_ai_keep_ingame: true, ilap_ai_keep_removed: false });
+    test('the third box comes in at High and goes under it, and the pane follows with no room left', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_ai_level: 2 });
+        await openPopup(page, context);
+        await openAiTab(page);
+        const pane = page.locator('#ai-tab-pane');
+        const third = pane.locator('.ai-high .ai-check:has(input[data-keep="removed"])');
+        const height = async () => (await pane.boundingBox()).height;
+        const overflow = () => page.locator('#tab-panel').evaluate(el => el.scrollHeight - el.clientHeight);
+        await expect(third).toBeHidden();
+        const without = await height();
+        expect(await overflow()).toBe(0);
+        await pane.locator('.ai-level-tick[data-level="3"]').click();
+        await expect(third).toBeVisible();
+        const row = (await third.boundingBox()).height;
+        await expect.poll(height).toBeCloseTo(without + row, 0);
+        await pane.locator('.ai-level-tick[data-level="1"]').click();
+        await expect(third).toBeHidden();
+        await expect.poll(height).toBeCloseTo(without, 0);
+        await expect.poll(overflow).toBe(0);
+    });
+
+    test('Max from a stored High keeps its boxes, and so does High from a stored Max', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_ai_level: 3, ilap_ai_keep_translation: false, ilap_ai_keep_ingame: true, ilap_ai_keep_removed: true });
         await openPopup(page, context);
         await openAiTab(page);
         const pane = page.locator('#ai-tab-pane');
         await pane.locator('.ai-level-tick[data-level="4"]').click();
-        await expect(pane.locator('.ai-max-info input[data-keep="removed"]')).toBeChecked();
+        await expect(pane.locator('.ai-max-info input[data-keep="removed"]')).not.toBeChecked();
         await pane.locator('#ai-level-ok').click();
         await expect.poll(() => getExtensionStorage(context, ['ilap_ai_level', 'ilap_ai_keep_translation', 'ilap_ai_keep_ingame', 'ilap_ai_keep_removed']))
             .toEqual({ ilap_ai_level: 4, ilap_ai_keep_translation: false, ilap_ai_keep_ingame: true, ilap_ai_keep_removed: true });
@@ -493,6 +522,17 @@ test.describe('Popup — AI tab', () => {
         await expect(pane.locator('input[data-keep="translation"]')).not.toBeChecked();
         await expect(pane.locator('input[data-keep="ingame"]')).toBeChecked();
         await expect(pane.locator('.ai-high input[data-keep="removed"]')).not.toBeChecked();
+    });
+
+    test('Off keeps the first two boxes as stored and puts the third, not shown there, back on', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_ai_level: 3, ilap_ai_keep_translation: false, ilap_ai_keep_ingame: true, ilap_ai_keep_removed: true });
+        await openPopup(page, context);
+        await openAiTab(page);
+        const pane = page.locator('#ai-tab-pane');
+        await pane.locator('.ai-level-tick[data-level="0"]').click();
+        await pane.locator('#ai-level-ok').click();
+        await expect.poll(() => getExtensionStorage(context, ['ilap_ai_level', 'ilap_ai_keep_translation', 'ilap_ai_keep_ingame', 'ilap_ai_keep_removed']))
+            .toEqual({ ilap_ai_level: 0, ilap_ai_keep_translation: false, ilap_ai_keep_ingame: true, ilap_ai_keep_removed: false });
     });
 
     test('the slider and the AI tab show the level: its colour up the track and round the thumb, the word framed at Low and struck at Medium, High and Max', async ({ page, context }) => {

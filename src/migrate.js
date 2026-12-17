@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Four profile migrations, in the service worker on Chromium and the background
+// Five profile migrations, in the service worker on Chromium and the background
 // script on Firefox (the `--test` build replaces it with an empty worker):
 //
 //  1. the default `ilap_surface_mode` on install and update — a fresh install
@@ -10,7 +10,8 @@
 //     fold state and the sale-reward answer;
 //  3. reaping the service worker's sessionid cache where no worker exists;
 //  4. the news dots' seen marks (src/news.js): all seen on install, armed on
-//     an update.
+//     an update;
+//  5. on update, the removed-disclosure box back on where it is not shown.
 (function () {
     'use strict';
     const News = window.ILAP.News;
@@ -44,6 +45,15 @@
             chrome.storage.local.get(News.KEY, (d) => {
                 if (chrome.runtime.lastError || d[News.KEY] != null) return;
                 chrome.storage.local.set({ [News.KEY]: {} });
+            });
+            // The AI tab shows the removed-disclosure box at High (3) and Max
+            // only, so a `true` (box cleared) left under them by an older build
+            // would count unseen. At the two it is in sight and stays.
+            chrome.storage.local.get(['ilap_ai_level', 'ilap_ai_keep_removed'], (d) => {
+                if (chrome.runtime.lastError) return;
+                if (d.ilap_ai_keep_removed === true && !(d.ilap_ai_level >= 3)) {
+                    chrome.storage.local.remove('ilap_ai_keep_removed');
+                }
             });
             // The settings sections fold no more, so their fold state is dead, and
             // so is the cached sale-reward answer of the check 1.4.2 removed.

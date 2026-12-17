@@ -63,7 +63,9 @@ The AI tab in the extension's panel has a slider of filter levels for AI games.
 - **High** - Every AI game you see on a store page goes to the ignore queue with a short animation. Pick the animation from a tomato, an emoji of your choice, a red swipe and more, or turn it off. The Classic Discovery Queue helper also ignores every game whose Steam page has an AI Generated Content Disclosure, whatever its reviews.
 - **Max** - High plus every built-in AI list, which goes to the ignore queue one list at a time.
 
-Three switches keep games that use AI only for translation, have AI inside the game or had their AI disclosure removed by the developer, for the AI lists too. High and Max are automation, so the [FAQ](#faq) answer about Steam's rules applies to them.
+Two switches keep games that use AI only for translation or have AI inside the game. A third one, on by default and shown at High and Max, keeps ignoring games whose developer removed the AI disclosure. All three apply to the AI lists too. High and Max are automation, so the [FAQ](#faq) answer about Steam's rules applies to them.
+
+Steam's search page has the same slider and switches in its filter column, under Narrow by AI usage. The Hide AI games box there takes AI games out of the search results, except the ones on your wishlist or in your library. High and Max turn it on.
 
 The AI lists are built in advance and come with the extension. Their accuracy isn't guaranteed. If a game is listed by mistake, [open an issue](https://github.com/BrineStorm/Steam-Ignore-Like-a-Pro/issues).
 

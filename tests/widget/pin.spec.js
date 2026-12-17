@@ -40,6 +40,20 @@ test.describe('on-page widget — pin badge', () => {
         await expect(pin).toHaveAttribute('title', 'Pin the icon on screen');
     });
 
+    test('the news dot shows on the launcher too, until the news is seen', async ({ context, page }) => {
+        await setExtensionStorage(context, { [PIN_KEY]: true, [KEY]: Date.now(), ilap_news_seen: {} });
+        await page.goto(searchUrl());
+        const dot = page.locator('.ilap-launcher .ilap-news-dot');
+        await expect(page.locator('.ilap-launcher')).not.toHaveClass(/stashed/);
+        await expect(dot).toHaveCSS('opacity', '1');
+        // On the launcher's own corner.
+        const [d, l] = [await dot.boundingBox(), await page.locator('.ilap-launcher').boundingBox()];
+        expect(Math.abs(d.x - l.x)).toBeLessThan(4);
+        expect(Math.abs(d.y - l.y)).toBeLessThan(4);
+        await setExtensionStorage(context, { ilap_news_seen: { gear: '99.0.0', ai: '99.0.0', tags: '99.0.0', presets: '99.0.0' } });
+        await expect(dot).toHaveCSS('opacity', '0');
+    });
+
     test('pressed pin blocks the idle stash; unpress re-enables it', async ({ context, page }) => {
         await page.goto(searchUrl());
         await page.locator('.ilap-chevron').click();

@@ -3,7 +3,7 @@
     'use strict';
 
     const Sanitizer = window.ILAP.Sanitizer;
-    const { fadeOut, sharpen, sizeToCapsule, ensurePositioning, applyBlur } = window.ILAP.ManualIgnore.MarkDom;
+    const { fadeOut, sharpen, sizeToCapsule, ensurePositioning, applyBlur, trailerOf } = window.ILAP.ManualIgnore.MarkDom;
 
     // A collaborator is checked as its class is built, so a wiring slip fails
     // at boot rather than at the first mark.
@@ -109,7 +109,10 @@
 
             const { element, type } = containerObj;
 
-            if (this.detector.isProcessed(element)) return;
+            if (this.detector.isProcessed(element)) {
+                this._blurLateTrailer(element, appid);
+                return;
+            }
             if (this.detector.isBadgeNearby(element, appid)) {
                 const markEl = element.tagName === 'IMG' ? element.parentElement : element;
                 markEl.dataset.ilapState = 'processed';
@@ -136,6 +139,15 @@
 
             targetForBadge.dataset.ilapState = 'processed';
             targetForBadge.dataset.ilapIgnoreId = appid;
+        }
+
+        // The top carousel of a tag page may add a game's trailer after its
+        // capsule took the badge: it is blurred once it is there.
+        _blurLateTrailer(element, appid) {
+            const host = element.tagName === 'IMG' ? element.parentElement : element;
+            if (host.dataset.ilapIgnoreId !== String(appid) || !this.maskConfig.isEnabled()) return;
+            const trailer = trailerOf(host);
+            if (trailer && !trailer.classList.contains('ilap-ignored-blur')) applyBlur(host, appid);
         }
 
         // Remove a previously-rendered IGNORED badge for `appid` across the
@@ -253,13 +265,13 @@
         }
     }
 
-    // What a tinted flag, an AI mark or the AI note's flag and buttons mean,
-    // shown on hover. Steam dims and
+    // What a tinted flag, an AI mark, the AI note's flag and buttons or the
+    // search page's AI block means, shown on hover. Steam dims and
     // clips the whole greyed capsule (opacity, overflow), and clips many others,
     // so a tooltip inside one would be faint or cut off: this one is a single
     // element on <body>, placed over the flag or the mark, after the badge
     // tooltip's dwell (styles.css). Watching starts with the first tint or mark,
-    // so a page without one listens to nothing.
+    // or the AI block, so a page without one listens to nothing.
     class FloatTip {
         constructor(resources) {
             need('FloatTip', 'resources', resources, ['getIconUrl']);
@@ -274,7 +286,8 @@
             this.watching = true;
             document.addEventListener('mouseover', (e) => this._onOver(e), true);
             document.addEventListener('mouseout', (e) => this._onOut(e), true);
-            window.addEventListener('scroll', () => this.hide(), { capture: true, passive: true });
+            // The user's scroll alone: src/ai-search.js sends one for Steam's loader.
+            window.addEventListener('scroll', (e) => { if (e.isTrusted) this.hide(); }, { capture: true, passive: true });
         }
 
         _onOver(e) {
@@ -316,10 +329,12 @@
             // flag expands from its icon into the word. Above the AI mark's
             // right edge when the mark sits in the capsule's right corner, as
             // a flag's when in its left one. Above the badge's right edge, as
-            // the badge sits in the capsule's right corner.
+            // the badge sits in the capsule's right corner, and above ours
+            // when its words would go past the window's right edge.
             const r = flag.getBoundingClientRect();
             const box = ai && flag.parentElement.getBoundingClientRect();
-            const end = badge || (ai && box.right - r.right < r.left - box.left);
+            const end = badge || (ai && box.right - r.right < r.left - box.left)
+                || (own !== undefined && r.left + this.tip.offsetWidth > document.documentElement.clientWidth);
             this.tip.classList.toggle('ilap-tooltip-end', end);
             this.tip.style.left = end ? `${r.right}px` : `${Math.max(4, r.left)}px`;
             this.tip.style.top = `${r.top}px`;
@@ -333,10 +348,16 @@
         }
     }
 
+    // The page's one FloatTip: two would each put a tip over the same element
+    // (manual-ignore/main.js, ai-search.js).
+    let shared = null;
+    const pageTips = () => shared || (shared = new FloatTip(new window.ILAP.ResourceService()));
+
     window.ILAP.ManualIgnore.DuplicateDetector = DuplicateDetector;
     window.ILAP.ManualIgnore.BadgeRenderer = BadgeRenderer;
     window.ILAP.ManualIgnore.relabelBadges = () => BadgeFactory.relabel();
     window.ILAP.ManualIgnore.SteamFlagTint = SteamFlagTint;
     window.ILAP.ManualIgnore.FloatTip = FloatTip;
+    window.ILAP.ManualIgnore.pageTips = pageTips;
 
 })();

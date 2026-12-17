@@ -582,9 +582,9 @@
     transition: opacity 0.2s ease-in-out 1.5s, visibility 0s linear 1.5s;
 }
 
-/* The AI note's flag and buttons: aimed at, so the panel's 0.4 s dwell. */
+/* The AI note's flag and buttons and the search block's boxes: aimed at, so a short dwell. */
 .ilap-tooltip-floating.show.ilap-tooltip-quick {
-    transition-delay: 0.4s;
+    transition-delay: 0.5s;
 }
 
 /* =========================================
@@ -1103,6 +1103,50 @@ a[data-ilap-creator="ignored"]:visited {
         transform: none;
     }
 }
+
+/* =========================================
+   "Narrow by AI usage" on Steam's search page (src/ai-search.js). The rows
+   and the header are Steam's own classes. The slider has its own shadow root.
+   ========================================= */
+#ilap-ai-search {
+    position: relative; z-index: 2; display: grid; grid-template-rows: 0fr; visibility: hidden;
+    transition: grid-template-rows .2s ease, visibility .2s;
+}
+#ilap-ai-search.shown { grid-template-rows: 1fr; visibility: visible; }
+/* Clipped only on the way: at rest a level's tip hangs out of the block. */
+.ilap-ais-clip { min-width: 0; min-height: 0; overflow: hidden; }
+#ilap-ai-search.shown > .ilap-ais-clip,
+#ilap-ai-search.shown:not(.collapsed) .ilap-ais-body > .ilap-ais-clip {
+    overflow: visible; transition: overflow 0s .2s allow-discrete;
+}
+#ilap-ai-search .ilap-ais-head { cursor: pointer; }
+.ilap-ais-head:focus-visible, .ilap-ais-row:focus-visible { outline: 2px solid #66c0f4; outline-offset: -2px; }
+/* The icon at the header's right end, out of the flow: the header stays as high as Steam's. */
+.ilap-ais-head > div { position: relative; padding-right: 22px; }
+.ilap-ais-icon { position: absolute; right: 2px; top: 50%; width: 16px; height: 16px; margin-top: -8px; }
+.ilap-ais-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s ease, visibility .2s; }
+#ilap-ai-search.collapsed .ilap-ais-body { grid-template-rows: 0fr; visibility: hidden; }
+.ilap-ais-rows { padding: 4px 2px 4px 4px; }
+#ilap-ai-search [data-box="hide"] .tab_filter_control_label { font-weight: bold; }
+/* Its pulse until the block is first used, between the row's back and its words. */
+#ilap-ai-search [data-box="hide"] { position: relative; isolation: isolate; }
+.ilap-ais-pulse {
+    position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
+    background: rgba(103, 193, 245, .3); box-shadow: inset 0 0 0 1px #67c1f5; transition: opacity .3s ease;
+}
+.ilap-ais-pulse.on { animation: ilap-ais-pulse 2.4s ease-in-out infinite; }
+@keyframes ilap-ais-pulse { 50% { opacity: 1; } }
+/* A box that comes and goes with the level. */
+.ilap-ais-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s ease, visibility .2s; }
+.ilap-ais-fold.off { grid-template-rows: 0fr; visibility: hidden; }
+.ilap-ais-fold > .ilap-ais-row { min-height: 0; overflow: hidden; }
+/* Steam's ticked row, by the state alone. */
+#ilap-ai-search .ilap-ais-row[aria-checked="true"] { background: linear-gradient(135deg, #67c1f5 0%, #417a9b 100%); }
+.ilap-ais-row[aria-checked="true"] .tab_filter_control { color: #ffffff; }
+.ilap-ais-row[aria-checked="true"] .tab_filter_control_checkbox { background-position: bottom center; }
+/* An AI game's row, taken out as Steam takes out an ignored one. One with
+   Steam's mark of the library, the wishlist or the cart stays (KEPT there). */
+#search_results a.search_result_row[data-ilap-ai-row="hide"]:not(.ds_owned, .ds_wishlist, .ds_incart) { display: none; }
 
 /* =========================================
    Reduced motion, for every surface the extension puts on Steam's page (the

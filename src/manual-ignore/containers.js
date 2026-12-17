@@ -76,6 +76,10 @@
                     const isHero = wrapper.classList.contains('store_main_capsule') || wrapper.classList.contains('contenthubmaincarousel') || wrapper.classList.contains('hero_capsule');
                     return { element: innerImage, type: isHero ? 'hero' : 'grid' };
                 }
+                // Between two slides a tag page's carousel has only its hidden
+                // link, with no art yet. A mark on the carousel would stay over
+                // every later slide, so the link waits for its capsule.
+                if (wrapper.classList.contains('contenthubmaincarousel')) return null;
                 return { element: wrapper, type: 'standard' };
             }
         },

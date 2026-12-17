@@ -95,16 +95,27 @@ test.describe('Settings schema (unit)', () => {
         for (const v of [undefined, null, 0, -1, 2.5, '5']) expect(S.normalizeTagTop(v)).toBe(3);
     });
 
-    test('the boxes each stored level sets: Low clears all three, Medium ticks two, High and Max all three, Off has none', () => {
+    test('the boxes each stored level sets: Low keeps no kind, the others keep two, none keeps the removed ones, Off has none', () => {
         const S = loadSchema();
         const L = S.AI_LEVELS;
         expect(S.AI_LEVEL_KEEP[L.LOW]).toEqual({ translation: false, ingame: false, removed: false });
         expect(S.AI_LEVEL_KEEP[L.MEDIUM]).toEqual({ translation: true, ingame: true, removed: false });
         expect(S.AI_LEVEL_KEEP[L.HIGH]).toEqual({ translation: true, ingame: true, removed: false });
-        expect(S.AI_LEVEL_KEEP[L.MAX]).toEqual({ translation: true, ingame: true, removed: true });
+        expect(S.AI_LEVEL_KEEP[L.MAX]).toEqual({ translation: true, ingame: true, removed: false });
         expect(S.AI_LEVEL_KEEP[L.OFF]).toBeUndefined();
         expect(Object.isFrozen(S.AI_LEVEL_KEEP)).toBe(true);
         expect(Object.isFrozen(S.AI_LEVEL_KEEP[L.MEDIUM])).toBe(true);
+    });
+
+    test('aiSearchHideOf: as the user set it, else on at High and Max alone', () => {
+        const S = loadSchema();
+        const { AI_LEVEL, AI_SEARCH_HIDE } = S.KEYS;
+        for (const level of [0, 1, 2, 3, 4, undefined]) {
+            expect(S.aiSearchHideOf({ [AI_LEVEL]: level })).toBe(level >= 3);
+            expect(S.aiSearchHideOf({ [AI_LEVEL]: level, [AI_SEARCH_HIDE]: null })).toBe(level >= 3);
+            expect(S.aiSearchHideOf({ [AI_LEVEL]: level, [AI_SEARCH_HIDE]: true })).toBe(true);
+            expect(S.aiSearchHideOf({ [AI_LEVEL]: level, [AI_SEARCH_HIDE]: false })).toBe(false);
+        }
     });
 
     test('aiKeepOf reads the three stored boxes, only true ticks one', () => {

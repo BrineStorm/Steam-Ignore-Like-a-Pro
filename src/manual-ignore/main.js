@@ -29,6 +29,23 @@
         };
     }
 
+    // One account read per page, for both switches, the excluded tags and the
+    // search's AI block (src/ai-search.js), which may ask before the App starts.
+    // Paced in the ignores' stream like the swipe's reason read. A read with no
+    // library or wishlist is no read, and the next ask reads again.
+    let accountRead = null;
+    let accountReadAt = 0;
+    const readAccount = () => {
+        if (!accountRead) {
+            accountReadAt = Date.now();
+            accountRead = window.ILAP.IgnoreGate.paceRead().then(() => window.ILAP.fetchIgnoredAppsStrict());
+            accountRead.then((map) => { if (!map || !map.owned || !map.wishlist) accountRead = null; },
+                () => { accountRead = null; });
+        }
+        return accountRead;
+    };
+    window.ILAP.ManualIgnore.readAccount = readAccount;
+
     // What the IgnoreManager needs from outside: the queue store, name
     // resolution, the login gate, the push cards.
     //
@@ -89,13 +106,12 @@
 
             // Shared Infrastructure
             const sessionService = new window.ILAP.SessionStateService();
-            const resourceService = new window.ILAP.ResourceService();
 
             // UI Dependencies
             const strategies = new MI.ContainerStrategyProvider(MI.CONTAINER_STRATEGIES);
             const detector = new MI.DuplicateDetector(MI.ContextScanner);
             const maskConfig = { isEnabled: () => this.configService.get().maskEnabled };
-            const tips = new MI.FloatTip(resourceService);
+            const tips = MI.pageTips();
             const aiMarks = new MI.AiMarks(strategies, tips);
             const badgeRenderer = new MI.BadgeRenderer({
                 strategies, detector, classes: MI.BADGE_CLASSES, tips, maskConfig, aiMarks,
@@ -120,21 +136,6 @@
             const aiKinds = () => window.ILAP.loadPresets().then(data => window.ILAP.aiKinds(data));
             const aiDemos = () => window.ILAP.loadPresets().then(data => window.ILAP.aiDemos(data));
             this.shots = new MI.ShotCounter(window.ILAP.Settings.KEYS.AI_SHOT_COUNT);
-            // One account read per page, for both switches and the excluded
-            // tags, paced in the ignores' stream like the swipe's reason read.
-            // A read with no library or wishlist is no read, and the next ask
-            // reads again.
-            let accountRead = null;
-            let accountReadAt = 0;
-            const readAccount = () => {
-                if (!accountRead) {
-                    accountReadAt = Date.now();
-                    accountRead = window.ILAP.IgnoreGate.paceRead().then(() => window.ILAP.fetchIgnoredAppsStrict());
-                    accountRead.then((map) => { if (!map || !map.owned || !map.wishlist) accountRead = null; },
-                        () => { accountRead = null; });
-                }
-                return accountRead;
-            };
             // What the AI tab's switch and the Tags tab's share: the marks, the
             // account and the queue. Each has its own shots and scan.
             const browsing = {

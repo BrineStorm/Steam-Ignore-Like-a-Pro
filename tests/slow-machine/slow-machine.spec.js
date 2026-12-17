@@ -27,7 +27,8 @@ const RATE = 6;
 const LONG = 180000;
 
 const DATA = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'presets.json'), 'utf8'));
-const AI = [...new Set(Object.values(DATA.ai).flat().map(String))];
+// No demos: a shot demo ignores its game too, with no shot or badge of the game's own.
+const AI = [...new Set(Object.values(DATA.ai).flat().map(String))].filter(a => !(a in (DATA.aidemos || {})));
 // Capsules of no real game, with appids far over any Steam has given.
 const plain = (n, base = 90000000) => Array.from({ length: n }, (_, i) => String(base + i));
 const mix = (a, b) => a.flatMap((x, i) => (i < b.length ? [x, b[i]] : [x]));
@@ -77,8 +78,8 @@ const posted = (calls) => calls.filter(c => !c.remove).map(c => c.appid).sort();
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 async function pickLevel(page, level, context) {
-    await page.locator(`#ai-tab-pane .ai-level-tick[data-level="${level}"]`).click();
-    await page.locator('#ai-tab-pane #ai-level-ok').click();
+    await page.locator(`#tab-panel #ai-tab-pane .ai-level-tick[data-level="${level}"]`).click();
+    await page.locator('#tab-panel #ai-tab-pane #ai-level-ok').click();
     await expect.poll(async () => (await getExtensionStorage(context, 'ilap_ai_level')).ilap_ai_level).toBe(level);
 }
 
@@ -197,7 +198,7 @@ test.describe(`Slow machine: the CPU slowed ${RATE} times`, () => {
         await expect(page.locator('#last-game')).toHaveText('Hydrated Game');
 
         await page.locator('#tab-ai').click();
-        await expect(page.locator('#ai-tab-pane')).toBeVisible();
+        await expect(page.locator('#tab-panel #ai-tab-pane')).toBeVisible();
         await pickLevel(page, 2, context);
     });
 

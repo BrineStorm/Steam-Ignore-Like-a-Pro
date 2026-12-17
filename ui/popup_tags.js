@@ -212,7 +212,7 @@
         }
 
         // The tick stores the level. Its floppy turns into a check mark, which
-        // stays SAVED_MS and then goes with the button (popup_ai.js _applyLevel).
+        // stays SAVED_MS and then goes with the button (popup_ai.js AiLevel._apply).
         _applyLevel() {
             if (this._draft === null) return;
             this.level = this._draft;

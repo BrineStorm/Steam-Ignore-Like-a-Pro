@@ -19,6 +19,7 @@ FEATURES:
 ▪ One-gesture ignore - Hold the right mouse button and swipe right to ignore a game anywhere its capsule appears.
 ▪ Ignore with the "Already Played" mark - Swipe left to ignore a game you played on another platform with that mark right away, instead of opening its page and clicking "Ignore" -> "Played on Another Platform".
 ▪ AI game filter - The extension can mark AI-generated games right on their capsules, or add them to your account's ignore list automatically. At the "Max" level it also adds every known AI game to the ignore list in the background.
+▪ AI filter in Steam search - The filter column on the Steam search page gets a "Narrow by AI usage" block with the same level slider as the AI tab. The "Hide AI games" checkbox removes AI games from your Steam search results, except games in your library and on your wishlist.
 ▪ Built-in ignore lists - Ignore all games with AI content, Denuvo, kernel access, invasive EULA terms, known bad games and more in one go, with the lists you pick. The lists are built in advance and come with the extension. Games in your library and on your wishlist are skipped.
 ▪ Tags filter - Pick Steam tags on the Tags tab, and the extension marks the games that have them on store pages, blurs their covers or adds them to your ignore list as you browse.
 ▪ Bulk ignore of a bundle or a curator list - Ignore curator lists or bundles right from their pages. Pick a bundle with games you don't like or a curator's list, add it to the ignore queue, and the extension ignores everything you picked.

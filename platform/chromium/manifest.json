@@ -119,7 +119,8 @@
         "ui/popup_main.js",
         "src/widget/main.js",
         "src/manual-ignore/list-frame.js",
-        "src/undo-page.js"
+        "src/undo-page.js",
+        "src/ai-search.js"
       ],
       "css": ["styles/styles.css"]
     }

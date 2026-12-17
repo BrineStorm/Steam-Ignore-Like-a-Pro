@@ -152,6 +152,59 @@ test.describe('AiMarks.tag on a capsule (unit, in a page)', () => {
             .toEqual({ flags: 0, blurred: 0, other: 0 });
     });
 
+    test('a capsule React stripped of its blur is blurred again, though its trailer still is', async ({ page }) => {
+        await capsulePage(page);
+        expect(await page.evaluate(() => {
+            // The top carousel of a tag page: the trailer's pane beside the capsule.
+            const row = document.querySelector('.row');
+            row.className = 'VideoRow';
+            row.parentElement.className = 'contenthubmaincarousel';
+            row.insertAdjacentHTML('afterbegin', '<div class="AppVideoCtn"><div class="box"><video style="width:300px;height:150px"></video></div></div>');
+            const img = document.querySelector('a.cap img');
+            const blurred = () => [document.querySelector('.box'), img].map(el => el.classList.contains('ilap-ai-blur'));
+            window.marks.tag(window.link, '111', true, 'ai', true);
+            const first = blurred();
+            img.removeAttribute('class');
+            const stripped = blurred();
+            window.marks.tag(window.link, '111', true, 'ai', true);
+            return [first, stripped, blurred()];
+        })).toEqual([[true, true], [true, false], [true, true]]);
+    });
+
+    // Steam's carousel may put the trailer in after the capsule has its mark.
+    test('a trailer that comes in after its capsule is blurred on the next pass, the AI blur and the badge\'s', async ({ page }) => {
+        await capsulePage(page);
+        await page.addScriptTag({ content: fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'manual-ignore', 'ui.js'), 'utf8') });
+        expect(await page.evaluate(() => {
+            const row = document.querySelector('.row');
+            row.className = 'VideoRow';
+            row.parentElement.className = 'contenthubmaincarousel';
+            row.insertAdjacentHTML('afterbegin', '<div class="AppVideoCtn"></div>');
+            const MI = window.ILAP.ManualIgnore;
+            let mask = true;
+            const renderer = new MI.BadgeRenderer({
+                strategies: { findContainer: (l) => ({ element: l, type: 'hero' }) },
+                detector: new MI.DuplicateDetector({ hasBadgeInAncestors: () => false }),
+                classes: { HERO: 'hero', GRID: 'grid' }, tips: { watch() {} },
+                maskConfig: { isEnabled: () => mask }, aiMarks: window.marks,
+            });
+            const pass = () => {
+                renderer.render(window.link, '111', 0);
+                window.marks.tag(window.link, '111', true, 'ai', false);
+            };
+            pass();
+            document.querySelector('.AppVideoCtn').innerHTML = '<div class="box"><video style="width:300px;height:150px"></video></div>';
+            const blurs = () => ['ilap-ignored-blur', 'ilap-ai-blur'].map(c => document.querySelector('.box').classList.contains(c));
+            const late = blurs();
+            mask = false;
+            pass();
+            const off = blurs();
+            mask = true;
+            pass();
+            return [late, off, blurs(), document.querySelectorAll('.ilap-ignored-overlay').length];
+        })).toEqual([[false, false], [false, true], [true, true], 1]);
+    });
+
     test('a flag with no blur keeps the flag and sharpens the cover, and another game\'s blur in the capsule stays', async ({ page }) => {
         await capsulePage(page);
         expect(await page.evaluate(() => {

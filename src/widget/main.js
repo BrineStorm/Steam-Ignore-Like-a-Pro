@@ -50,7 +50,7 @@
            does not wait for the linked stylesheet. */
         :host, :host * { font-family: ${FONT}; }
         .ilap-launcher {
-            width: ${ICON}px; height: ${ICON}px; padding: 0;
+            position: relative; width: ${ICON}px; height: ${ICON}px; padding: 0;
             display: flex; align-items: center; justify-content: center;
             background: #1a2735; border: 1px solid ${SPARED_DIM}; border-radius: 8px;
             cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.5);
@@ -183,14 +183,15 @@
         .ilap-chevron.pulse { animation: ilap-launcher-pulse .9s ease-in-out 1; }
         .ilap-chevron svg { display: block; pointer-events: none; opacity: .8; transition: opacity .15s ease; }
         /* A menu inside has something new since an update (src/news.js): the
-           panel's blue dot on the chevron's top corner. None on the popup
-           mode's ghost, where the toolbar icon's badge stands for it. */
+           panel's blue dot on the top corner of the launcher and the chevron,
+           whichever is out. None on the popup mode's ghost, where the
+           toolbar icon's badge stands for it. */
         .ilap-news-dot {
             position: absolute; top: -3px; left: -3px; width: 7px; height: 7px;
             border-radius: 50%; background: ${SPARED}; pointer-events: none;
             opacity: 0; transform: scale(0); transition: opacity .2s ease, transform .25s ease;
         }
-        .ilap-chevron.news:not(.ghost) .ilap-news-dot { opacity: 1; transform: none; }
+        .ilap-launcher.news .ilap-news-dot, .ilap-chevron.news:not(.ghost) .ilap-news-dot { opacity: 1; transform: none; }
         /* Mini pushpin badge sitting as a small rounded square ABOVE the launcher,
            flush to its right edge, just clear of the launcher's top. Contourless.
            Revealed by a direct hover, or by holding the pointer on the launcher
@@ -338,7 +339,8 @@
         launcher.className = 'ilap-launcher';
         launcher.setAttribute('aria-label', 'Steam Ignore Like a Pro');
         launcher.setAttribute('aria-expanded', 'false');
-        launcher.innerHTML = `<img src="${chrome.runtime.getURL('assets/icons/icon128.png')}" alt="">`;
+        launcher.innerHTML = `<img src="${chrome.runtime.getURL('assets/icons/icon128.png')}" alt="">`
+            + '<span class="ilap-news-dot" aria-hidden="true"></span>';
         shadow.appendChild(launcher);
         window.ILAP_IconSpin.add(launcher.querySelector('img'), 8000);
 
@@ -835,7 +837,10 @@
 
         // The news dot (src/news.js) while any menu inside has one.
         const News = window.ILAP.News;
-        const showNews = (seen) => els.chevron.classList.toggle('news', News.fresh(seen).length > 0);
+        const showNews = (seen) => {
+            const on = News.fresh(seen).length > 0;
+            for (const el of [els.launcher, els.chevron]) el.classList.toggle('news', on);
+        };
         chrome.storage.local.get(News.KEY, (d) => { if (!chrome.runtime.lastError) showNews(d[News.KEY]); });
 
         // Blink once whenever a curator queue job finishes — on whichever control is

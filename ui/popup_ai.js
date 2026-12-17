@@ -3,10 +3,10 @@
     'use strict';
 
     // The AI tab's pane (ui/popup_tabs.js): the level slider and its apply
-    // button, the shot picker of HIGH and MAX, and the three boxes that keep AI
-    // games of a kind out of the AI lists (data/presets.json → aikeep and
-    // airemoved). MAX shows its own pane: the switch for its lists and the
-    // third box again. The lists drawer (popup_presets.js) counts and queues the AI
+    // button, the shot picker of HIGH and MAX, and the three boxes that say
+    // which kinds of AI games the AI lists have (data/presets.json → aikeep and
+    // airemoved), the third on HIGH and MAX only. MAX shows its own pane: the
+    // switch for its lists and the third box again. The lists drawer (popup_presets.js) counts and queues the AI
     // lists by the stored boxes, and so does MAX (src/ai-max.js).
 
     const t = window.ILAP.t;
@@ -16,6 +16,10 @@
 
     // The AI tab's checkboxes, by their kind (presets.js aiGames).
     const KEEP_KEY = Settings.AI_KEEP_KEYS;
+    // Whether a kind's box is ticked while the lists leave its games out
+    // (`kept`), and the other way round. The first two boxes keep games, the
+    // third goes on ignoring them, so it is ticked while they are not kept.
+    const tickOf = (kind, kept) => (kind === 'removed' ? !kept : kept);
     const LEVELS = Settings.AI_LEVELS;
     // The AI tab's levels as the slider names them, in its order.
     const LEVEL_NAMES = ['off', 'ai_level_low', 'ai_level_medium', 'ai_level_high', 'ai_level_max'];
@@ -163,11 +167,187 @@
         track.addEventListener('pointerleave', leave);
     }
 
+    // The level slider with its save button and hints, and the boxes that go
+    // with a level. The AI tab has one, and so has the block on Steam's search
+    // page (src/ai-search.js). The host puts html() in `pane`, whose events are
+    // listened to here, then calls built(), and read() on every change of the
+    // stored settings.
+    class AiLevel {
+        // `opts.feedMax()`: MAX applied, once stored (ILAP.AiMax.feed queues
+        // the next AI list). `opts.dropMax()`: a level under MAX stored
+        // (ILAP.AiMax.drop takes MAX's lists off the queue).
+        // `opts.onPaint(level, ticks, inResize)`: what the host shows for the
+        // level waiting for its tick or else the stored one, `ticks` its boxes
+        // by their kind.
+        // `opts.t(key)`: the words, the panel's language by default.
+        constructor(pane, opts) {
+            for (const dep of ['feedMax', 'dropMax', 'onPaint']) {
+                if (!opts || typeof opts[dep] !== 'function') throw new TypeError('[ILAP] AiLevel needs opts.' + dep);
+            }
+            this.pane = pane;
+            this.opts = opts;
+            this.t = opts.t || t;
+            // The stored level and boxes, and the level the slider moved to
+            // with the boxes it would set ({ level, keep }), until the tick
+            // stores it. Null while the slider stands on the stored level.
+            this.level = LEVELS.OFF;
+            this.keep = { translation: false, ingame: false, removed: false };
+            this._draft = null;
+            // MAX's lists switched on, as last read (Settings.KEYS.AI_MAX_DRAIN).
+            this.drain = true;
+            // Real user input only, as for the master switch: the shadow root
+            // is open to page script.
+            pane.addEventListener('input', (e) => {
+                if (e.isTrusted && e.target.id === 'ai-level') this._move(Number(e.target.value));
+            });
+            // Taken in hand mid-glide, the thumb moves by whole levels again.
+            pane.addEventListener('pointerdown', (e) => {
+                if (e.target.id === 'ai-level') stopGlide(this, e.target);
+            });
+            pane.addEventListener('click', (e) => {
+                if (!e.isTrusted) return;
+                const tick = e.target.closest('.ai-level-tick');
+                if (tick) this._move(Number(tick.dataset.level));
+                if (e.target.closest('#ai-level-ok')) this._apply();
+            });
+        }
+
+        // The slider's markup.
+        html() {
+            // A level's name opens its tip after a hold (popup.css).
+            const tip = (i) => `<span class="ai-level-tip"><ul>`
+                + this.t(LEVEL_TIPS[i]).split('\n').map(line => `<li>${esc(line)}</li>`).join('') + '</ul></span>';
+            const ticks = LEVEL_NAMES.map((key, i) =>
+                `<span class="ai-level-tick" data-level="${i}" style="--i:${i}"><span class="ai-level-name">${esc(this.t(key))}</span>${tip(i)}</span>`).join('');
+            // The hints share one cell, so the pane keeps the tallest one's
+            // height.
+            const hints = LEVEL_HINTS.map((key, i) => `<div class="ai-level-hint" data-level="${i}">${esc(this.t(key))}</div>`).join('');
+            // Max's flame in parts, on its thumb and in the ghost (popup.css .ai-flame).
+            const FLAME = '<span class="ai-flame-f"></span><span class="ai-flame-o"></span><span class="ai-flame-c"></span>'
+                + '<span class="ai-flame-e"></span>'.repeat(3);
+            return `<div class="ai-level"><div class="ai-level-row"><div class="ai-level-track">`
+                + `<input type="range" id="ai-level" min="${LEVELS.OFF}" max="${LEVELS.MAX}" step="1" aria-label="${esc(this.t('ai_level'))}">`
+                + `<span class="ai-flame" aria-hidden="true">${FLAME}</span>`
+                + `<div class="ai-level-ticks" aria-hidden="true">${ticks}<span class="ai-level-ghost">${FLAME}</span></div></div>`
+                + `<button type="button" id="ai-level-ok" class="level-ok" aria-label="${esc(this.t('ai_level_apply'))}">`
+                + `<span class="ok-save">${window.ILAP_Icons.SAVE}</span><span class="ok-check">${window.ILAP_Icons.CHECK}</span></button></div>`
+                + `<div class="ai-level-hints" aria-live="polite">${hints}</div></div>`;
+        }
+
+        // html() is in the pane.
+        built() {
+            previewLevel(this.pane.querySelector('.ai-level-track'), this.pane.querySelector('#ai-level'), LEVELS.MAX);
+        }
+
+        // The stored settings (`data`), which the slider follows unless a level waits for its tick.
+        read(data) {
+            this.drain = Settings.isOn(data[K.AI_MAX_DRAIN]);
+            this.keep = Settings.aiKeepOf(data);
+            this.level = Settings.normalizeAiLevel(data[K.AI_LEVEL]);
+            if (this._draft && this._draft.level === this.level) this._draft = null;
+            this.paint();
+        }
+
+        // A box ticked or cleared. One moved while a level waits for its tick
+        // goes with that level.
+        setTick(kind, on) {
+            const kept = tickOf(kind, on);
+            if (this._draft) this._draft.keep[kind] = kept;
+            else save({ [KEEP_KEY[kind]]: kept });
+        }
+
+        // MAX's lists switched on queue the next one, and off take them off
+        // the queue, as a lower level does.
+        setDrain(on) {
+            save({ [K.AI_MAX_DRAIN]: on })
+                .then(() => (on && this.level === LEVELS.MAX ? this.opts.feedMax() : this.opts.dropMax()))
+                .catch(err => console.warn('[ILAP] AI MAX lists not queued or taken off:', err));
+        }
+
+        // The slider moved to `level`. Back on the stored level it is as
+        // stored. Another one waits for its tick, with its boxes as that level
+        // sets them (Settings.AI_LEVEL_KEEP, the stored ones for OFF). The
+        // removed box is not shown under HIGH, so there it is always on.
+        _move(level) {
+            if (!Number.isInteger(level) || level < LEVELS.OFF || level > LEVELS.MAX) return;
+            if (this._draft && this._draft.level === level) return;
+            this._endSaved();
+            // HIGH and MAX share the boxes, so between them the stored ones stay.
+            const shared = level >= LEVELS.HIGH && this.level >= LEVELS.HIGH;
+            const keep = Object.assign({}, (!shared && Settings.AI_LEVEL_KEEP[level]) || this.keep);
+            if (level < LEVELS.HIGH) keep.removed = false;
+            this._draft = level === this.level ? null : { level, keep };
+            this.paint();
+        }
+
+        // The tick stores the level and its boxes at once. The stored change
+        // repaints the host (read), and MAX queues its first AI list. The
+        // button turns into a check mark, stays SAVED_MS, then goes, and is the
+        // save button again once out of sight.
+        _apply() {
+            const d = this._draft;
+            if (!d) return;
+            const write = { [K.AI_LEVEL]: d.level };
+            for (const kind of Object.keys(KEEP_KEY)) write[KEEP_KEY[kind]] = d.keep[kind];
+            // HIGH and MAX tick the search page's box (Settings.aiSearchHideOf).
+            if (d.level >= LEVELS.HIGH) write[K.AI_SEARCH_HIDE] = null;
+            // Off MAX, its lists leave the queue.
+            save(write).then(() => (d.level === LEVELS.MAX ? this.opts.feedMax() : this.opts.dropMax()))
+                .catch(e => console.warn('[ILAP] AI MAX lists not queued or taken off:', e));
+            this._endSaved();
+            this._saved = true;
+            this.pane.querySelector('#ai-level-ok').classList.add('saved');
+            this._savedTimer = setTimeout(() => {
+                this._saved = false;
+                this.paint();
+                this._savedTimer = setTimeout(() => this._endSaved(), SAVED_FADE_MS);
+            }, SAVED_MS);
+        }
+
+        // The check mark off at once: the slider moved again, or it has gone.
+        _endSaved() {
+            clearTimeout(this._savedTimer);
+            this._saved = false;
+            const ok = this.pane.querySelector('#ai-level-ok');
+            if (ok) ok.classList.remove('saved');
+        }
+
+        // The host shut: a level with no tick is dropped.
+        dropDraft() {
+            if (!this._draft) return;
+            this._draft = null;
+            this.paint();
+        }
+
+        // The slider, its hint and the tick, then what the host shows with them.
+        paint(inResize) {
+            const slider = this.pane.querySelector('#ai-level');
+            if (!slider) return;
+            const d = this._draft;
+            const level = d ? d.level : this.level;
+            const keep = d ? d.keep : this.keep;
+            slideLevel(this, slider, level, LEVELS.MAX);
+            slider.setAttribute('aria-valuetext', this.t(LEVEL_NAMES[level]));
+            this.pane.querySelector('.ai-level').dataset.level = String(level);
+            this.pane.querySelectorAll('.ai-level-tick').forEach(el => {
+                el.classList.toggle('on', Number(el.dataset.level) === level);
+            });
+            this.pane.querySelectorAll('.ai-level-hint').forEach(el => {
+                el.classList.toggle('shown', Number(el.dataset.level) === level);
+            });
+            const ok = this.pane.querySelector('#ai-level-ok');
+            const waiting = !!d;
+            ok.classList.toggle('shown', waiting || !!this._saved);
+            ok.disabled = !waiting;
+            const ticks = {};
+            for (const kind of Object.keys(KEEP_KEY)) ticks[kind] = tickOf(kind, keep[kind]);
+            this.opts.onPaint(level, ticks, inResize);
+        }
+    }
+
     class AiTab {
         // `opts.onKeep(keep)`: the stored boxes, at every settings read.
-        // `opts.feedMax()`: MAX applied, once stored
-        // (ILAP.AiMax.feed queues the next AI list). `opts.dropMax()`: a level
-        // under MAX stored (ILAP.AiMax.drop takes MAX's lists off the queue).
+        // `opts.feedMax()` and `opts.dropMax()`: AiLevel's.
         // `opts.resizePane(mutate)`: the pane rebuilt in a new language, the
         // tab panel follows its height (TabBar.resize).
         constructor(root, opts) {
@@ -178,35 +358,21 @@
             this.pane = root.getElementById('ai-tab-pane');
             // The tab's glyph follows the level the slider shows (popup.css #tab-ai).
             this.tab = root.getElementById('tab-ai');
-            // The boxes as last read.
-            this.keep = { translation: false, ingame: false, removed: false };
             this._lang = null;
-            // The stored AI level, and the one the slider moved to with the
-            // boxes it would set ({ level, keep }), until the tick stores it.
-            // Null while the slider stands on the stored level.
-            this.aiLevel = LEVELS.OFF;
-            this._draft = null;
             this.shotAnim = false;
-            // MAX's lists switched on, as last read (Settings.KEYS.AI_MAX_DRAIN).
-            this.drain = true;
             // The stored shot style and emoji, as last read.
             this.shot = Settings.DEFAULTS.AI_SHOT;
             this.emoji = Settings.DEFAULTS.AI_SHOT_EMOJI;
             // Real user input only, as for the master switch: the widget's
             // shadow root is open to page script.
             if (this.pane) {
-                this.pane.addEventListener('input', (e) => {
-                    if (e.isTrusted && e.target.id === 'ai-level') this._moveLevel(Number(e.target.value));
-                });
-                // Taken in hand mid-glide, the thumb moves by whole levels again.
-                this.pane.addEventListener('pointerdown', (e) => {
-                    if (e.target.id === 'ai-level') stopGlide(this, e.target);
+                this.lvl = new AiLevel(this.pane, {
+                    feedMax: opts.feedMax,
+                    dropMax: opts.dropMax,
+                    onPaint: (level, ticks, inResize) => this._paintOpts(level, ticks, inResize),
                 });
                 this.pane.addEventListener('click', (e) => {
                     if (!e.isTrusted) return;
-                    const tick = e.target.closest('.ai-level-tick');
-                    if (tick) this._moveLevel(Number(tick.dataset.level));
-                    if (e.target.closest('#ai-level-ok')) this._applyLevel();
                     const pick = e.target.closest('.ai-emoji-opt');
                     if (pick) { this._pickEmoji(pick.dataset.emoji, e.detail === 0); return; }
                     // The caret opens the grid and shuts it. So does a click on
@@ -252,23 +418,14 @@
                 });
                 this.pane.addEventListener('change', (e) => {
                     const box = e.isTrusted && e.target.closest('input[data-keep]');
-                    // A box moved while a level waits for its tick goes with that level.
-                    if (box && this._draft) this._draft.keep[box.dataset.keep] = box.checked;
-                    else if (box) save({ [KEEP_KEY[box.dataset.keep]]: box.checked });
+                    if (box) this.lvl.setTick(box.dataset.keep, box.checked);
                     if (e.isTrusted && e.target.name === 'ai-shot') {
                         save({ [K.AI_SHOT]: Settings.normalizeShot(e.target.value) });
                     }
                     if (e.isTrusted && e.target.id === 'ai-shot-anim') {
                         save({ [K.AI_SHOT_ANIM]: e.target.checked });
                     }
-                    // MAX's lists switched on queue the next one, and off take
-                    // them off the queue, as a lower level does.
-                    if (e.isTrusted && e.target.id === 'ai-max-drain') {
-                        const on = e.target.checked;
-                        save({ [K.AI_MAX_DRAIN]: on })
-                            .then(() => (on && this.aiLevel === LEVELS.MAX ? this.opts.feedMax() : this.opts.dropMax()))
-                            .catch(err => console.warn('[ILAP] AI MAX lists not taken off:', err));
-                    }
+                    if (e.isTrusted && e.target.id === 'ai-max-drain') this.lvl.setDrain(e.target.checked);
                 });
             }
         }
@@ -309,14 +466,6 @@
                     : `<span class="ai-shot-cell">${thumb(v)}`
                         + `<button type="button" class="ai-emoji-btn" aria-haspopup="true" aria-expanded="false" aria-label="${emojiName}"></button>`
                         + `<div class="ai-emoji-grid" role="radiogroup" aria-label="${emojiName}">${grid}</div></span>`)).join('');
-                // A level's name opens its tip after a hold (popup.css).
-                const tip = (i) => `<span class="ai-level-tip"><ul>`
-                    + t(LEVEL_TIPS[i]).split('\n').map(line => `<li>${esc(line)}</li>`).join('') + '</ul></span>';
-                const ticks = LEVEL_NAMES.map((key, i) =>
-                    `<span class="ai-level-tick" data-level="${i}" style="--i:${i}"><span class="ai-level-name">${esc(t(key))}</span>${tip(i)}</span>`).join('');
-                // The hints share one cell, so the pane keeps the tallest one's
-                // height.
-                const hints = LEVEL_HINTS.map((key, i) => `<div class="ai-level-hint" data-level="${i}">${esc(t(key))}</div>`).join('');
                 // MAX's line with High's name in a span of its own (every
                 // language's line names the level as its tick does).
                 const fromHigh = () => {
@@ -324,17 +473,7 @@
                     const at = line.indexOf(high);
                     return at < 0 ? esc(line) : esc(line.slice(0, at)) + `<span class="ai-max-high">${esc(high)}</span>` + esc(line.slice(at + high.length));
                 };
-                // Max's flame in parts, on its thumb and in the ghost (popup.css .ai-flame).
-                const FLAME = '<span class="ai-flame-f"></span><span class="ai-flame-o"></span><span class="ai-flame-c"></span>'
-                    + '<span class="ai-flame-e"></span>'.repeat(3);
-                const build = () => { this.pane.innerHTML = `<div class="list-title">${esc(t('ai_tab_title'))}</div>
-                    <div class="ai-level"><div class="ai-level-row"><div class="ai-level-track">`
-                    + `<input type="range" id="ai-level" min="${LEVELS.OFF}" max="${LEVELS.MAX}" step="1" aria-label="${esc(t('ai_level'))}">`
-                    + `<span class="ai-flame" aria-hidden="true">${FLAME}</span>`
-                    + `<div class="ai-level-ticks" aria-hidden="true">${ticks}<span class="ai-level-ghost">${FLAME}</span></div></div>`
-                    + `<button type="button" id="ai-level-ok" class="level-ok" aria-label="${esc(t('ai_level_apply'))}">`
-                    + `<span class="ok-save">${window.ILAP_Icons.SAVE}</span><span class="ok-check">${window.ILAP_Icons.CHECK}</span></button></div>`
-                    + `<div class="ai-level-hints" aria-live="polite">${hints}</div></div>`
+                const build = () => { this.pane.innerHTML = `<div class="list-title">${esc(t('ai_tab_title'))}</div>${this.lvl.html()}`
                     // HIGH's shot and boxes, and MAX's line in their place
                     // (one grid cell, so the pane keeps its height).
                     + `<div class="ai-opts"><div class="ai-high"><div class="ai-shot-row" role="radiogroup" aria-labelledby="ai-shot-label">`
@@ -350,77 +489,28 @@
                     // name in it in High's colour.
                     + `<div class="ai-max-info"><p><span class="ai-max-mark" aria-hidden="true">!</span><span>${fromHigh()}</span></p>`
                     + `<div class="ai-keep">${box('drain', t('ai_max_drain'), null, 'id="ai-max-drain"')}${box('removed', t('ai_keep_removed'))}</div></div></div>`;
-                    previewLevel(this.pane.querySelector('.ai-level-track'), this.pane.querySelector('#ai-level'), LEVELS.MAX);
+                    this.lvl.built();
                 };
                 // Painted with the level and shot name it showed, so the new
                 // height is measured whole.
                 const paint = () => {
                     build();
                     this.pane.querySelector('#ai-shot-name').textContent = t(SHOT_NAMES[Settings.normalizeShot(data[K.AI_SHOT])]);
-                    this._paintLevel(true);
+                    this.lvl.paint(true);
                 };
                 if (switched && this.opts.resizePane) this.opts.resizePane(paint);
-                else build();
+                else {
+                    build();
+                    this._built = true;
+                }
             }
             const shot = this.shot = Settings.normalizeShot(data[K.AI_SHOT]);
             for (const input of this.pane.querySelectorAll('input[name="ai-shot"]')) input.checked = input.value === shot;
             this.pane.querySelector('#ai-shot-name').textContent = t(SHOT_NAMES[shot]);
             this._paintEmoji(Settings.normalizeShotEmoji(data[K.AI_SHOT_EMOJI]));
             this.shotAnim = Settings.isOn(data[K.AI_SHOT_ANIM]);
-            this.drain = Settings.isOn(data[K.AI_MAX_DRAIN]);
-            const keep = Settings.aiKeepOf(data);
-            this.keep = keep;
-            this.aiLevel = Settings.normalizeAiLevel(data[K.AI_LEVEL]);
-            if (this._draft && this._draft.level === this.aiLevel) this._draft = null;
-            this._paintLevel();
-            this.opts.onKeep(keep);
-        }
-
-        // The slider moved to `level`. Back on the stored level it is as
-        // stored. Another one waits for its tick, with its boxes as that level
-        // sets them (Settings.AI_LEVEL_KEEP, the stored ones for OFF).
-        _moveLevel(level) {
-            if (!Number.isInteger(level) || level < LEVELS.OFF || level > LEVELS.MAX) return;
-            if (this._draft && this._draft.level === level) return;
-            this._endSaved();
-            // HIGH and MAX share the first two boxes, so between them the stored
-            // ones stay. The removed-disclosure box is each level's own (off on
-            // HIGH, on on MAX).
-            const shared = level >= LEVELS.HIGH && this.aiLevel >= LEVELS.HIGH;
-            const keep = shared ? Object.assign({}, this.keep, { removed: Settings.AI_LEVEL_KEEP[level].removed })
-                : Object.assign({}, Settings.AI_LEVEL_KEEP[level] || this.keep);
-            this._draft = level === this.aiLevel ? null : { level, keep };
-            this._paintLevel();
-        }
-
-        // The tick stores the level and its boxes at once. The stored change
-        // repaints the pane (render), and MAX queues its first AI list. The
-        // button turns into a check mark,
-        // stays SAVED_MS, then goes, and is the save button again once out of sight.
-        _applyLevel() {
-            const d = this._draft;
-            if (!d) return;
-            const write = { [K.AI_LEVEL]: d.level };
-            for (const kind of Object.keys(KEEP_KEY)) write[KEEP_KEY[kind]] = d.keep[kind];
-            // Off MAX, its lists leave the queue.
-            save(write).then(() => (d.level === LEVELS.MAX ? this.opts.feedMax() : this.opts.dropMax()))
-                .catch(e => console.warn('[ILAP] AI MAX lists not taken off:', e));
-            this._endSaved();
-            this._saved = true;
-            this.pane.querySelector('#ai-level-ok').classList.add('saved');
-            this._savedTimer = setTimeout(() => {
-                this._saved = false;
-                this._paintLevel();
-                this._savedTimer = setTimeout(() => this._endSaved(), SAVED_FADE_MS);
-            }, SAVED_MS);
-        }
-
-        // The check mark off at once: the slider moved again, or it has gone.
-        _endSaved() {
-            clearTimeout(this._savedTimer);
-            this._saved = false;
-            const ok = this.pane && this.pane.querySelector('#ai-level-ok');
-            if (ok) ok.classList.remove('saved');
+            this.lvl.read(data);
+            this.opts.onKeep(this.lvl.keep);
         }
 
         // The picked emoji on its thumbnail and in the grid.
@@ -471,43 +561,28 @@
         // dropped, and the emoji grid shuts.
         dropDraft() {
             this._showEmoji(false);
-            if (!this._draft) return;
-            this._draft = null;
-            this._paintLevel();
+            if (this.lvl) this.lvl.dropDraft();
         }
 
-        // The slider, its hint, the tick, the boxes and the shot row, for the
-        // level waiting for its tick or else the stored one. The shot is HIGH's
-        // and MAX's. MAX's line is shorter than HIGH's shot and boxes, so on
-        // the pane in sight the tab panel follows the swap (TabBar.resize),
-        // unless `inResize` (a resize runs this paint already).
-        _paintLevel(inResize) {
-            const slider = this.pane && this.pane.querySelector('#ai-level');
-            if (!slider) return;
-            const d = this._draft;
-            const level = d ? d.level : this.aiLevel;
-            const keep = d ? d.keep : this.keep;
-            slideLevel(this, slider, level, LEVELS.MAX);
-            slider.setAttribute('aria-valuetext', t(LEVEL_NAMES[level]));
-            // The slider's colour and the tab's glyph go with the level shown.
-            this.pane.querySelector('.ai-level').dataset.level = String(level);
+        // The tab's glyph, the boxes and the shot row, for the level the slider
+        // shows (AiLevel.paint). The shot and the third box are HIGH's and
+        // MAX's. MAX's line is shorter than HIGH's shot and boxes, and the third
+        // box is out under HIGH, so on the pane in sight the tab panel follows
+        // the swap (TabBar.resize), unless `inResize` (a resize runs this paint
+        // already) or on the first paint.
+        _paintOpts(level, ticks, inResize) {
             if (this.tab) this.tab.dataset.level = String(level);
-            this.pane.querySelectorAll('.ai-level-tick').forEach(el => {
-                el.classList.toggle('on', Number(el.dataset.level) === level);
-            });
-            this.pane.querySelectorAll('.ai-level-hint').forEach(el => {
-                el.classList.toggle('shown', Number(el.dataset.level) === level);
-            });
-            const ok = this.pane.querySelector('#ai-level-ok');
-            const waiting = !!d;
-            ok.classList.toggle('shown', waiting || !!this._saved);
-            ok.disabled = !waiting;
             const high = level >= LEVELS.HIGH;
             const opts = this.pane.querySelector('.ai-opts');
             const isMax = level === LEVELS.MAX;
-            const swap = () => opts.classList.toggle('ai-max', isMax);
-            if (opts.classList.contains('ai-max') !== isMax && !inResize && !this.pane.hidden && this.opts.resizePane) this.opts.resizePane(swap);
+            const swap = () => {
+                opts.classList.toggle('ai-max', isMax);
+                opts.classList.toggle('ai-under-high', !high);
+            };
+            const moved = opts.classList.contains('ai-max') !== isMax || opts.classList.contains('ai-under-high') === high;
+            if (moved && !inResize && !this._built && !this.pane.hidden && this.opts.resizePane) this.opts.resizePane(swap);
             else swap();
+            this._built = false;
             const shotRow = this.pane.querySelector('.ai-shot-row');
             shotRow.classList.toggle('ai-dim', !high);
             shotRow.setAttribute('aria-disabled', String(!high));
@@ -522,12 +597,13 @@
             emojiBtn.disabled = !high || !this.shotAnim;
             if (emojiBtn.disabled) this._showEmoji(false);
             for (const input of this.pane.querySelectorAll('input[data-keep]')) {
-                input.checked = keep[input.dataset.keep];
+                input.checked = ticks[input.dataset.keep];
             }
-            this.pane.querySelector('#ai-max-drain').checked = this.drain;
+            this.pane.querySelector('#ai-max-drain').checked = this.lvl.drain;
         }
     }
 
+    window.ILAP_AiLevel = AiLevel;
     window.ILAP_AiTab = { create: (root, opts) => new AiTab(root, opts) };
     window.ILAP_LevelSlider = { slide: slideLevel, stop: stopGlide, preview: previewLevel };
 })();

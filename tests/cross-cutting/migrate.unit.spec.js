@@ -226,6 +226,25 @@ test.describe('settings fold state (unit)', () => {
     });
 });
 
+test.describe('removed-disclosure box (unit)', () => {
+
+    test('an update clears the stored box under High, where it is not shown, and keeps it at High and Max', async () => {
+        const run = async (level, reason = 'update', opts = {}) => {
+            const m = loadMigrate({ ilap_surface_mode: 'widget', ilap_ai_keep_ingame: true, ilap_ai_keep_removed: true,
+                ...(level === undefined ? {} : { ilap_ai_level: level }) }, { alarms: true, ...opts });
+            m.fire({ reason });
+            await m.flush();
+            expect(m.data().ilap_ai_keep_ingame).toBe(true);
+            return m.data().ilap_ai_keep_removed;
+        };
+        // No stored level is Low.
+        for (const level of [undefined, 0, 1, 2]) expect(await run(level), `level ${level}`).toBeUndefined();
+        for (const level of [3, 4]) expect(await run(level), `level ${level}`).toBe(true);
+        expect(await run(0, 'chrome_update')).toBe(true);
+        expect(await run(0, 'update', { failGet: true })).toBe(true);
+    });
+});
+
 test.describe('news dots seen marks (unit)', () => {
 
     test('an install writes every menu seen, so a new user sees no dots', async () => {

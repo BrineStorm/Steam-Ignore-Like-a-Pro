@@ -67,7 +67,8 @@ test.describe('Popup — news dots', () => {
     });
 
     test('the AI tab: its new rows lit while open, all gone once it shuts', async ({ page, context }) => {
-        await setExtensionStorage(context, { [KEY]: { gear: '1.4.1' } });
+        // The new row shows from High up.
+        await setExtensionStorage(context, { [KEY]: { gear: '1.4.1' }, ilap_ai_level: 3 });
         await open(page, context);
         const tab = page.locator('#tab-ai');
         await expect(tab).toHaveClass(/\bhas-news\b/);
@@ -76,8 +77,7 @@ test.describe('Popup — news dots', () => {
         await tab.click();
         const pane = page.locator('#ai-tab-pane');
         await expect(pane.locator('.ai-check-name[data-box="removed"]')).toHaveClass([/\bnews\b/, /\bnews\b/]);
-        await expect(pane.locator('.ai-level-tick[data-level="4"] .ai-level-name')).toHaveClass(/\bnews\b/);
-        await expect.poll(async () => (await getExtensionStorage(context, [KEY]))[KEY]).toEqual({ gear: '1.4.1', ai: '1.4.1' });
+        await expect.poll(async () => (await getExtensionStorage(context, [KEY]))[KEY]).toEqual({ gear: '1.4.1', ai: '1.4.2' });
 
         await tab.click();
         await expect(tab).not.toHaveClass(/\bhas-news\b/);
@@ -87,7 +87,7 @@ test.describe('Popup — news dots', () => {
     });
 
     test('a menu seen up to an older release lights again', async ({ page, context }) => {
-        await setExtensionStorage(context, { [KEY]: { gear: '1.4.0', ai: '1.4.1' } });
+        await setExtensionStorage(context, { [KEY]: { gear: '1.4.0', ai: '1.4.2' } });
         await open(page, context);
         await expect(page.locator('#settings-btn')).toHaveClass(/\bhas-news\b/);
         await expect(page.locator('#tab-ai')).not.toHaveClass(/\bhas-news\b/);

@@ -84,6 +84,7 @@ const PROVIDERS = [
     [/ILAP_PopupMarkup\b/, 'ui/popup_markup.js'],
     [/ILAP_Presets\b/, 'ui/popup_presets.js'],
     [/ILAP_AiTab\b/, 'ui/popup_ai.js'],
+    [/ILAP_AiLevel\b/, 'ui/popup_ai.js'],
     [/ILAP_TagsTab\b/, 'ui/popup_tags.js'],
     [/ILAP_Queue\b/, 'ui/popup_queue.js'],
     [/ILAP_QueueRows\b/, 'ui/popup_queue_rows.js'],

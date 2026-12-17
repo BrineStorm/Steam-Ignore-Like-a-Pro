@@ -74,6 +74,14 @@ test.describe('i18n — dictionary integrity (unit)', () => {
 });
 
 test.describe('i18n — t() contract (unit)', () => {
+    test('a page\'s language tag gives our code, and t() takes it over the panel\'s', () => {
+        const { t, i18n } = loadI18n();
+        expect(['en', 'zh-cn', 'pt-br', 'es-419', 'da', 'pt', '', undefined].map(i18n.codeOf))
+            .toEqual(['en', 'zh-CN', 'pt-BR', 'es-419', null, null, null, null]);
+        i18n.setLang('ru');
+        expect(t('total_ignored', null, 'de')).toBe(i18n.DICT.de.total_ignored);
+        expect(t('total_ignored', null, null)).toBe(i18n.DICT.ru.total_ignored);
+    });
 
     test('t() resolves from the current locale after setLang', () => {
         const { t, i18n } = loadI18n();

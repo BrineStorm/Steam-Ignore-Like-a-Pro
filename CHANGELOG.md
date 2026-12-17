@@ -9,11 +9,15 @@ tracked file is one more thing that can quietly stop being true.
 
 ## 1.4.2
 
-- **Fix for Steam sales.** The Discovery Queue helpers refused to move a queue forward
-  during a sale with queue rewards. A change in Steam's page code kept them locked even after you
-  had gone through a queue yourself.
-- Removed the sale reward check behind that lock. During such a sale, a queue that a helper goes
-  through can count towards the rewards.
+- **AI filter in Steam search.** A new block beside the results has the AI level slider and a Hide
+  AI games box.
+- Games that removed their AI disclosure stay ignored by default. The switch shows at High and
+  Max.
+- The blue dot for new settings now shows on the pinned launcher too.
+- **Discovery Queue helpers work during Steam sales again.** A queue they go through can count
+  towards the sale rewards.
+- Fixed the blur on capsules with a trailer.
+- Updated the built-in lists.
 
 ## 1.4.1
 

@@ -104,6 +104,25 @@ test.describe('Steam markup canary', () => {
             .toMatch(/\/app\/\d+/);
         expect(await first.locator('img').count(), 'a search row has no img — nothing to anchor a badge to')
             .toBeGreaterThan(0);
+
+        // The AI block's place and the rows it hides (src/ai-search.js).
+        expect(await page.locator('#additional_search_options [data-collapse-name="price"]').count(), 'the filter column is gone')
+            .toBe(1);
+        expect(await page.locator('#search_results a.search_result_row[data-ds-appid]').count(), 'the rows left #search_results or lost data-ds-appid')
+            .toBeGreaterThan(9);
+        expect(await page.locator('#search_results #search_resultsRows > a.search_result_row').count(), 'the rows left #search_resultsRows')
+            .toBeGreaterThan(9);
+        // Steam's marks that keep a wishlisted or owned AI game in the results.
+        const marks = await page.evaluate(() => String(window.GDynamicStore.DecorateDynamicItems));
+        for (const mark of ['ds_owned', 'ds_wishlist', 'ds_incart']) {
+            expect(marks, `Steam no longer marks a row ${mark}`).toContain(mark);
+        }
+        // The scroll we send after rows went reaches Steam's loader.
+        expect(await page.evaluate(() => String(window.CAjaxInfiniteScrollingControls)), 'Steam\'s loader no longer listens to the document\'s scroll')
+            .toContain('$J(document).scroll');
+        // It looks again by itself after every page it loads.
+        expect(await page.evaluate(() => String(window.InitInfiniteScroll)), 'Steam\'s loader no longer looks again after a page')
+            .toContain('OnScroll');
     });
 
     test('app page still exposes the game name', async ({ page }) => {

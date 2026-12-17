@@ -241,7 +241,7 @@
 
     // Settings a store page keeps for itself: no panel shows them, and the shot
     // count moves with every game shot. Snow renders itself (ui/snow.js).
-    const NOT_SHOWN = new Set([K.AI_SHOT_COUNT, K.AI_NOTE_COLLAPSED, K.SNOW]);
+    const NOT_SHOWN = new Set([K.AI_SHOT_COUNT, K.AI_NOTE_COLLAPSED, K.AI_SEARCH_HIDE, K.AI_SEARCH_COLLAPSED, K.AI_SEARCH_SEEN, K.SNOW]);
     // What the popup renders besides the queue: settings, surface, stats.
     const uiKeys = () => Object.values(K).filter(k => !NOT_SHOWN.has(k)).concat(window.ILAP.Surface.KEY,
         [window.ILAP.StatsLogic.COUNT_KEY, window.ILAP.StatsLogic.TOTAL_KEY,

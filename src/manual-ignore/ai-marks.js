@@ -111,11 +111,16 @@
                 }
             }
             const blurs = [...host.querySelectorAll(AI_BLURS)];
+            // Either half of the carousel may lack its blur: React strips the
+            // capsule's, and the trailer may come in after the capsule.
             const trailer = trailerOf(host);
-            if (trailer && trailer.classList.contains('ilap-ai-blur')) blurs.push(trailer);
-            if (blur && blurs.length) blurs.forEach(el => { delete el.dataset.ilapStale; });
-            else if (blur) applyBlur(host, appid, true);
-            else blurs.filter(el => el.dataset.ilapAiBlur === String(appid)).forEach(dropBlur);
+            const trailerBlurred = !!trailer && trailer.classList.contains('ilap-ai-blur');
+            const whole = blurs.length > 0 && (!trailer || trailerBlurred);
+            if (trailerBlurred) blurs.push(trailer);
+            if (blur) {
+                blurs.forEach(el => { delete el.dataset.ilapStale; });
+                if (!whole) applyBlur(host, appid, true);
+            } else blurs.filter(el => el.dataset.ilapAiBlur === String(appid)).forEach(dropBlur);
         }
 
         // Steam's own flag holder for this game, or null: the element its IN

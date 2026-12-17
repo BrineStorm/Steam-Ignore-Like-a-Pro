@@ -15,7 +15,6 @@
         dlc: '#dlc-follow-label',
         lang: '#set-tab-lang',
         removed: '.ai-check-name[data-box="removed"]',
-        max: '.ai-level-tick[data-level="4"] .ai-level-name',
     };
 
     function create(root) {
