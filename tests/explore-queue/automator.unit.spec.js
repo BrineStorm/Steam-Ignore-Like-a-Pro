@@ -14,7 +14,7 @@ const { loadSettingsSchema } = require('../_settings-schema.js');
 //    click at a time, cancellable by Stop; and the master-change listener revives
 //    this page only on a real queue-toggle transition.
 // 3. What the user decides. Run waits for the one-time automation notice, and
-//    an advance nobody clicked waits for the sale's queue reward to be earned.
+//    only auto-advance moves the queue after an ignore.
 
 function loadAutomatorClass() {
     const code = fs.readFileSync(
@@ -32,11 +32,11 @@ function loadAutomatorClass() {
 
 // Deps wired so _executeLogic always decides SHOULD_IGNORE; the per-test knobs
 // are the gate verdict and the ignore-API result (ignoreRes overrides the
-// plain ok/fail shape when a test needs the rateLimited flavour), the sale-reward
-// verdict and the notice's answer.
-function makeAutomator(Automator, { gateOk, ignoreOk, ignoreRes, reserve, ignore, reward, confirm, wishlisted, decide, isAi, tagsOf, byHand }) {
+// plain ok/fail shape when a test needs the rateLimited flavour) and the
+// notice's answer.
+function makeAutomator(Automator, { gateOk, ignoreOk, ignoreRes, reserve, ignore, confirm, wishlisted, decide, isAi, tagsOf, byHand }) {
     const calls = { ignores: 0, toastRemoved: 0, visualsCleared: 0, statsSaved: [], rateReports: [],
-        locked: 0, lockPending: [], intents: [], runIds: [], openRuns: new Set(), closedRuns: [],
+        intents: [], runIds: [], openRuns: new Set(), closedRuns: [],
         prompts: 0, visuals: [], details: [] };
     const a = new Automator({
         settings: { read: async () => ({}), subscribe: () => {}, disableQueue: async () => {} },
@@ -45,8 +45,7 @@ function makeAutomator(Automator, { gateOk, ignoreOk, ignoreRes, reserve, ignore
             applyVisuals: (type, mode, detail) => { calls.visuals.push(type); calls.details.push(detail); },
             removeToast: () => { calls.toastRemoved++; },
             clearVisuals: () => { calls.visualsCleared++; },
-            showAdvanceLock: (btn, pending) => { calls.locked++; calls.lockPending.push(pending); },
-            clearAdvanceLock: () => {}, showIgnoredToast: () => {},
+            showIgnoredToast: () => {},
             showStartPrompt: () => { calls.prompts++; }, updateRunButtonMode: () => {},
         },
         api: { ignore: async () => { calls.ignores++; return ignore ? ignore() : (ignoreRes || { ok: ignoreOk }); } },
@@ -67,10 +66,6 @@ function makeAutomator(Automator, { gateOk, ignoreOk, ignoreRes, reserve, ignore
         },
         analyzer: { getState: () => 'NEGATIVE' },
         decisionEngine: { decide: decide || (() => 'SHOULD_IGNORE') },
-        reward: {
-            check: reward || (async () => 'allowed'),
-            STATUS: { ALLOWED: 'allowed', PENDING: 'pending', UNKNOWN: 'unknown' },
-        },
         notice: { confirmOnce: confirm || (async () => true) },
         // RunLedger over an in-memory set: a run id is live from open() to close().
         runs: {
@@ -98,18 +93,15 @@ test.describe('ExploreAutomator (unit)', () => {
         const deps = () => ({
             settings: a.settings, ui: a.ui, api: a.api, gate: a.gate, stats: a.stats,
             navGuard: a.nav, nameExtractor: a.nameExtractor, context: a.context,
-            analyzer: a.analyzer, decisionEngine: a.decisionEngine, reward: a.reward, notice: a.notice,
+            analyzer: a.analyzer, decisionEngine: a.decisionEngine, notice: a.notice,
             runs: a.runs, wishlist: a.wishlist, ai: a.ai, tags: a.tags, byHand: a.byHand,
         });
         expect(() => new Automator(deps())).not.toThrow();
-        for (const name of ['ui', 'navGuard', 'context', 'analyzer', 'decisionEngine', 'gate', 'reward', 'notice',
+        for (const name of ['ui', 'navGuard', 'context', 'analyzer', 'decisionEngine', 'gate', 'notice',
             'runs', 'wishlist', 'ai', 'tags', 'byHand']) {
             const broken = Object.assign(deps(), { [name]: {} });
             expect(() => new Automator(broken), name).toThrow(`needs deps.${name}`);
         }
-        // The verdicts are compared against the dependency's own STATUS.
-        const noStatus = Object.assign(deps(), { reward: { check: a.reward.check } });
-        expect(() => new Automator(noStatus)).toThrow('needs deps.reward.STATUS');
     });
 
     test('a gate stop leaves the appid UN-marked (retryable after re-enable)', async () => {
@@ -417,66 +409,21 @@ test.describe('ExploreAutomator (unit)', () => {
         return made;
     }
 
-    test('auto-advance goes ahead once the sale reward is earned', async () => {
+    test('auto-advance schedules Next after an ignore', async () => {
         const Automator = loadAutomatorClass();
-        const { a, calls } = makeAdvancing(Automator, { reward: async () => 'allowed' });
+        const { a, calls } = makeAdvancing(Automator);
         await a._executeLogic('123');
         expect(calls.ignores).toBe(1);
         expect(calls.scheduled).toBe(1);
-        expect(calls.locked).toBe(0);
     });
 
-    for (const verdict of ['pending', 'unknown']) {
-        test(`a '${verdict}' sale reward keeps the ignore but leaves Next to the user`, async () => {
-            const Automator = loadAutomatorClass();
-            const { a, calls } = makeAdvancing(Automator, { reward: async () => verdict });
-            await a._executeLogic('123');
-            expect(calls.ignores).toBe(1);
-            expect(a.processedSession.has('123')).toBe(true);   // the ignore stands
-            expect(calls.scheduled).toBe(0);
-            expect(calls.locked).toBe(1);                        // and the user is told
-            expect(calls.lockPending).toEqual([verdict === 'pending']);   // which reason
-        });
-    }
-
-    test('a throwing sale-reward check reads as unreadable: the ignore stands, Next is the user\'s', async () => {
-        // The POST has landed by then: a throw must not un-mark the game.
+    test('without auto-advance the ignore leaves Next to the user', async () => {
         const Automator = loadAutomatorClass();
-        const { a, calls } = makeAdvancing(Automator, {
-            reward: async () => { throw new Error('Extension context invalidated.'); },
-        });
-        await a._executeLogic('123');
-        expect(calls.ignores).toBe(1);
-        expect(a.processedSession.has('123')).toBe(true);
-        expect(calls.scheduled).toBe(0);
-        expect(calls.lockPending).toEqual([false]);
-    });
-
-    test('without auto-advance the sale reward is never asked', async () => {
-        const Automator = loadAutomatorClass();
-        let asked = 0;
-        const { a, calls } = makeAdvancing(Automator, { reward: async () => { asked++; return 'pending'; } });
+        const { a, calls } = makeAdvancing(Automator);
         a.currentSettings.autoNext = false;
         await a._executeLogic('123');
         expect(calls.ignores).toBe(1);
-        expect(asked).toBe(0);
-        expect(calls.locked).toBe(0);
-    });
-
-    test('a stop during the sale-reward check schedules no advance', async () => {
-        const Automator = loadAutomatorClass();
-        let release;
-        const { a, calls } = makeAdvancing(Automator, {
-            reward: () => new Promise(r => { release = () => r('allowed'); }),
-        });
-        const pending = a._executeLogic('123');
-        await new Promise(r => setTimeout(r, 0));
-        a._stopAutomation();
-        release();
-        await pending;
-        expect(calls.ignores).toBe(1);
         expect(calls.scheduled).toBe(0);
-        expect(calls.locked).toBe(0);
     });
 
     test('Run starts nothing when the automation notice is dismissed', async () => {

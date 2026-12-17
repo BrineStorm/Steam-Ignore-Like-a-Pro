@@ -7,7 +7,6 @@
 const fs = require('fs');
 const path = require('path');
 const { tagUrl } = require('../_tags.js');
-const { skipUnlessQueueRewardSafe } = require('../_sale-reward.js');
 
 // Steam's markup anchors the automator reads, out of the product so a spec
 // cannot walk the queue by a path the product no longer recognises.
@@ -45,8 +44,6 @@ const SEL = {
 // The tag is random per call — see tests/_tags.js for why a fixed one starves
 // the queue.
 async function openQueueModal(page, url) {
-    // Opening the modal already skips a card: see tests/_sale-reward.js.
-    skipUnlessQueueRewardSafe();
     await page.goto(url || tagUrl(), { waitUntil: 'domcontentloaded' });
 
     const section = page.locator(SEL.queueSection).first();

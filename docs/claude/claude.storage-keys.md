@@ -52,7 +52,6 @@ Area `local` is `chrome.storage.local`. Area `session` is the Steam page's own `
 - **`ilap_queue_active_appid`** (session). The appid of the intent (`NavigationGuard`). Tells a reload of the queue page (intent kept) from a jump to another `?queue=` page without a token (reset and re-prompt).
 - **`ilap_queue_run`** (session). Run id from `RunLedger.open()` on a real Run click. The four session keys are cleared together by `resetState`.
 - **`ilap_queue_runs`** (local). `{ [runId]: openedAt }` (`RunLedger`, `src/explore-queue/utils.js`). The session intent continues a run only while its id is listed here. Every stop and the leave watchdog close the id, ids older than 24 h are dropped on write.
-- **`ilap_sale_reward`** (local). `{ status, until, account }` from `queue-common/sale-reward.js`, `account` = the SteamID in the webapi token's `sub` or null. Reused without a request only as `'done'` until the sale ends for the same `account`, or `'none'` for 1 min or until a sale definition starts. A user Start (`check({ fresh: true })`) skips the `'none'` reuse. `'pending'` and `'unknown'` are written but never reused. A record past `until` or more than 31 days out is ignored. Asked only before an automator advances a queue (DQ Start and loop, EQ advance after an ignore).
 - **`ilap_automation_ack`** (local). `true` once the one-time automation notice (`queue-common/automation-notice.js`) is accepted on a first DQ Start or EQ Run. Cancel writes nothing.
 
 ## Manual Ignore
@@ -140,6 +139,7 @@ Area `local` is `chrome.storage.local`. Area `session` is the Steam page's own `
 
 - `ilap_ignore_log`. The single-array log of older builds, migrated lazily by the first `IgnoreLog` access in any world and removed. It replaces any chunks found beside it.
 - `ilap_dq_open`, `ilap_mi_open`. Old settings fold state, removed by `src/migrate.js` on update.
+- `ilap_sale_reward`. The answer of the sale-reward check that 1.4.2 removed, removed by `src/migrate.js` on update.
 - `ilap_settings_open`. Replaced by `ilap_popup_tab`, unread, may linger.
 - `ilap_preset_seen_<key>`. 1.4.0 list-dot dismissals, unread, left in place.
 

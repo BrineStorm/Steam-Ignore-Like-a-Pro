@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extNameChrome__",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "icons": {
@@ -54,7 +54,6 @@
         "src/surface.js",
         "src/i18n.js",
         "src/toast.js",
-        "src/queue-common/sale-reward.js",
         "src/queue-common/automation-notice.js",
         "src/curator/lease.js",
         "src/curator/store.js",

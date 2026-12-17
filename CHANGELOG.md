@@ -7,6 +7,15 @@ which are the only place the version number lives.
 No release dates here on purpose. The store listings show them, and a date in a
 tracked file is one more thing that can quietly stop being true.
 
+## 1.4.2
+
+- **Fix for Steam sales.** The Discovery Queue helpers refused to move a queue forward
+  during a sale with queue rewards. A change in Steam's page code kept them locked even after you
+  had gone through a queue yourself.
+- Removed the sale reward check behind that lock. During such a sale, a queue that a helper goes
+  through can count towards the rewards.
+- The extension no longer reads your Steam web API token from the store page.
+
 ## 1.4.1
 
 - **Auto-update for built-in lists.** A ⟳ button on a list's row reruns the list after each

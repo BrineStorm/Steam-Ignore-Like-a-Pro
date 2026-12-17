@@ -89,11 +89,6 @@ You can freely switch between the two views with the toggle in the settings, and
 
 ## Automation helpers
 
-> [!WARNING]
-> **Sale rewards stay yours to earn.** During a Steam sale with Discovery Queue rewards, the queue helpers still ignore but leave Next to you until you've gone through **one** queue yourself.
->
-> We don't recommend using versions below 1.3.1.
-
 ### Curator Ignore Queue
 
 Stage a whole curator's list into an ignore queue from the curator page, optionally filtered, and let the extension work through it at a measured pace. Jobs can be paused, resumed, or dropped while they run, and progress is visible in the interface. On Chrome/Edge the queue keeps draining in the background with no Steam tab open. On Firefox it advances while a Steam Store page is open. Games in your library and on your wishlist are skipped and counted.
@@ -170,28 +165,28 @@ The extension is published on both stores - this is the recommended way to insta
 <details>
 <summary><strong>Why use this instead of Steam's native ignore?</strong></summary>
 
-Steam's native "Ignore" button is missing on many Steam pages and widgets, and where it exists, ignoring takes several clicks (hover over the game's capsule → click ▪▪▪ → click "Ignore"), with no "Played on Another Platform" option in that menu. Steam also has no way to ignore a list of games at once. The extension gives you one-gesture ignore on any Steam page and widget, plus bulk ignore from built-in lists and ignore automation.
+Steam's native "Ignore" button is missing on many Steam pages and widgets, and where it exists, ignoring takes several clicks (hover over the game's capsule → click ▪▪▪ → click "Ignore"), with no "Played on Another Platform" option in that menu. Steam also has no way to ignore a list of games at once. The extension gives you one-gesture ignore on any Steam page and widget, an automatic AI game filter, auto-ignore by tags, bulk ignore from built-in lists and much more for your convenience.
 
 </details>
 
 <details>
 <summary><strong>How do I ignore many games on Steam at once?</strong></summary>
 
-Steam itself ignores one game at a time. With the extension you can, for example, add a built-in list to the ignore queue (games with AI content, Denuvo, kernel access, invasive EULA terms, known bad games and more), add a curator's whole list to the ignore queue, ignore a whole bundle with one gesture, ignore all of a game's DLCs from its DLC page, ignore a creator, turn on the High level of the AI or Tags filter, run the Discovery Queue helper on a tag or genre, or simply swipe away unwanted games' capsules as you browse the store.
+Steam itself ignores one game at a time. With the extension you can, for example, add a built-in list (games with AI content, Denuvo, kernel access, invasive EULA terms, known bad games and more) or a curator's whole list to the ignore queue, ignore a whole bundle or a game with all its DLCs with one gesture, ignore a developer or publisher without opening its page, or set up bulk ignore as you browse the store by turning on the High level of the AI game or Tags filter.
 
 </details>
 
 <details>
 <summary><strong>Does using this extension comply with Steam's rules?</strong></summary>
 
-Yes, as far as ignores and un-ignores by gesture, button or hotkey go. Each one fires once per action you take, like a click on Steam's "Ignore" button. The queue helpers, the High and Max AI filter levels, the High Tags filter level, the ignore queue (curator lists, built-in lists with their auto-update, bundles and DLCs) and bulk undo are automation. Section 4.C of the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) prohibits non-human-controlled interaction with Steam, including earning rewards or progress without genuine user input, so use the automation features at your own discretion and with the risk in mind. The extension doesn't earn sale rewards for you and isn't designed to. It also has a built-in safeguard that paces the requests it sends to Steam, one at a time. The final word, however, belongs to Valve, along with the company's stance on and measures against this or any other Steam automation extension.
+Yes, as far as ignores and un-ignores by gesture, button or hotkey go. Each one fires once per action you take, like a click on Steam's "Ignore" button. The queue helpers, the High and Max AI filter levels, the High Tags filter level, the ignore queue (curator lists, built-in lists with their auto-update, bundles and DLCs) and bulk undo are automation. Section 4.C of the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) prohibits non-human-controlled interaction with Steam, including earning rewards or progress without genuine user input, so use the automation features at your own discretion and with the risk in mind. During a Steam sale with Discovery Queue rewards, a queue that a helper goes through can count towards them. The extension has a built-in safeguard that paces the requests it sends to Steam, one at a time. The final word, however, belongs to Valve, along with the company's stance on and measures against this or any other Steam automation extension.
 
 </details>
 
 <details>
 <summary><strong>Can I undo an ignore?</strong></summary>
 
-Yes, at any time. Steam's Ignore button on the game's page keeps working alongside the extension. You can also draw a circle or a zigzag over a game's capsule, or click the IGNORED badge on it, to take a single ignore back. Or open the extension's popup, click the undo button (↩️) and choose which recent ignores to roll back, the last N games or everything from the last N hours or days. Ignored creators can be brought back in the same place, on the "Creators" tab.
+Yes, at any time. The extension doesn't block Steam's Ignore button on the game's page. You can also draw a circle or a zigzag over a game's capsule, or click the IGNORED badge on it, to take a single ignore back. And on the extension's panel, in the "Total Ignored" row, there is an undo button (↩️) where you choose which recent ignores to roll back and add an undo task.
 
 </details>
 

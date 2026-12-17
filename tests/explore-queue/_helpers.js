@@ -10,7 +10,6 @@
 // never appears — which reads like an EQ injection bug rather than a login one.
 
 const { AUTH_FILE } = require('../_fixtures.js');
-const { skipUnlessQueueRewardSafe } = require('../_sale-reward.js');
 
 const SEL = {
     toast: '#ilap-toast',
@@ -60,8 +59,6 @@ async function landedOnQueue(page) {
 }
 
 async function openExploreQueue(page, pos) {
-    // Walking the live queue earns a running sale's queue reward (see the file).
-    skipUnlessQueueRewardSafe();
     const wantsPos = !(pos === undefined || pos === null || pos === '');
     const path = wantsPos ? `/explore/next/${pos}` : '/explore/next/';
 

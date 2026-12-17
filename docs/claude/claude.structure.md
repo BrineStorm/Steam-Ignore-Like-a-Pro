@@ -41,7 +41,6 @@ Steam-Ignore-Like-a-Pro/
 │   ├── migrate.js               # Profile migrations (onInstalled/onStartup surface default, news seen marks, reap of the sessionid cache where there is no SW drain)
 │   ├── queue-common/            # Shared by the two queue helpers (Discovery Queue, Classic Discovery Queue)
 │   │   ├── steam-palette.js     # ILAP.SteamPalette: Steam's review-score shades, the one table both classifiers read
-│   │   ├── sale-reward.js       # ILAP.SaleReward.check(): is the sale's Discovery Queue reward earned ('allowed' | 'pending' | 'unknown')
 │   │   └── automation-notice.js # ILAP.AutomationNotice.confirmOnce(): the one-time SSA 4.C notice before the first DQ Start / EQ Run
 │   ├── manual-ignore/           # Store-page gestures, badges and the AI / Tags browsing levels
 │   │   ├── config.js            # ConfigService: the MI settings, re-read on change
@@ -62,7 +61,7 @@ Steam-Ignore-Like-a-Pro/
 │   │   ├── list-frame.js        # ListFrame: the red IGNORED frame on the page of a game a list ignored. Boots itself
 │   │   └── main.js              # App: the store page's composition root
 │   ├── discovery-queue/         # The Discovery Queue modal helper
-│   │   ├── logic.js             # SlideScanner, DiscoveryQueueAutomator (gate slot per ignore, sale-reward check per advance)
+│   │   ├── logic.js             # SlideScanner, DiscoveryQueueAutomator (gate slot per ignore)
 │   │   ├── ui.js                # The panel inside Steam's modal (styles itself)
 │   │   ├── registry.js          # ILAP.Discovery.Registry: cross-tab cap of 2 running automators (ilap_dq_active lease)
 │   │   └── main.js              # DiscoveryQueueController + boot (composition root)
@@ -133,7 +132,6 @@ Steam-Ignore-Like-a-Pro/
     ├── _app-pool.js             # randomAppPage(): a random real app page
     ├── _tags.js                 # A random /tags/en/<Tag> page
     ├── _palette.js              # The product's steam-palette.js through vm, so guards never retype shades
-    ├── _sale-reward.js          # The product's sale-reward.js through vm with caller-supplied network and storage
     ├── _escape.js               # src/escape.js in a unit sandbox (the storage modules take serialChain from it)
     ├── _settings-schema.js      # src/settings-schema.js in a unit sandbox
     ├── _ignore-log.js           # logFromStorage(): the chunked ignore log as one array
@@ -141,7 +139,7 @@ Steam-Ignore-Like-a-Pro/
     ├── _dlc.js                  # The list a list job stores with the DLC switch on
     ├── _pixels.js               # Colours at points read off a screenshot (range thumbs, SVG masks)
     ├── canary/
-    │   └── steam-markup.spec.js  # Bare-runner canary (no extension, no login, no writes) for Steam markup anchors and the sale-reward API
+    │   └── steam-markup.spec.js  # Bare-runner canary (no extension, no login, no writes) for Steam markup anchors
     ├── cross-cutting/
     │   ├── load-order.unit.spec.js         # Both manifests agree but for FIREFOX_OMITS, providers load before readers in all three worlds, no get(null). PROVIDERS is hand-kept
     │   ├── background.unit.spec.js         # The SW drain host with the real modules in a worker-shaped sandbox
@@ -175,7 +173,6 @@ Steam-Ignore-Like-a-Pro/
     │   ├── news.unit.spec.js               # News.markSeen
     │   ├── toast.unit.spec.js              # The push card
     │   ├── automation-notice.unit.spec.js  # The one-time notice accepts real input only and always settles
-    │   ├── sale-reward.unit.spec.js        # SaleReward.check verdicts and caching
     │   └── progress-reporter.unit.spec.js  # run.log footer counts
     ├── explore-queue/
     │   ├── _helpers.js
@@ -186,7 +183,7 @@ Steam-Ignore-Like-a-Pro/
     │   ├── ui-contract.unit.spec.js      # The toast's controls behind the real-input guard, no lookup by document id
     │   ├── ai-high.spec.js               # AI High in a run on a rewritten page
     │   ├── tag-high.spec.js              # Tags High in a run on a rewritten page
-    │   ├── start-prompt.spec.js          # Toast, notice, sale-reward lock
+    │   ├── start-prompt.spec.js          # Toast, notice
     │   ├── intent-and-reload.spec.js     # ACTIVE persistence, reload, nav token
     │   ├── bad-mode-ignore.spec.js       # Finds and ignores a Mixed/Negative game
     │   ├── decision-matrix.spec.js       # DecisionEngine matrix
@@ -202,7 +199,6 @@ Steam-Ignore-Like-a-Pro/
     │   ├── ui-contract.unit.spec.js     # Panel controls refuse forged events
     │   ├── ui.spec.js                   # Panel injection, Start/Stop
     │   ├── master-off.spec.js           # Global master and ilap_q_master
-    │   ├── sale-reward-account.spec.js  # LIVE: the token's account matches the page's
     │   ├── keep-high-score.spec.js      # LIVE: the checkbox spares the well-reviewed
     │   ├── palette.spec.js              # LIVE: the modal's review shades
     │   └── markup.spec.js               # LIVE, one real ignore: the modal markup the automator reads
@@ -304,7 +300,6 @@ Steam-Ignore-Like-a-Pro/
 - **SW drain (Chromium only).** `sw-handoff.js` caches `ilap_sw_sid` from every store page, writing only on change so the worker is not woken for nothing. `background.js` refuses gate waits over 20 s (the worker would die mid-sleep) and resumes from the `ilap_sw_drain` alarm (≥60 s). Two consecutive failed POSTs set `ilap_sw_halt` before `MAX_FAILS` can burn an appid. Any store-page visit re-arms. Only a master-off stop parks the alarm, since that is the only stop whose cure is a storage write the worker hears.
 - **Firefox drains from the content script.** Its background is `news.js`, `news-badge.js`, `migrate.js`. `build.js` `PLATFORM_EXCLUDES.firefox` drops `src/background.js` and `src/sw-handoff.js` from the package and from Firefox's content scripts. `migrate.js` reaps a stale `ilap_sw_sid` / `ilap_sw_halt` where `chrome.alarms` is absent.
 - **Review shades are sets.** `steam-palette.js` lists each band's current shade first and older ones behind it, so a rollback still classifies. Live guards and the canary accept only the current shade. A drifted private copy once made Keep High Score ignore nothing for a release.
-- **SSA 4.C.** DQ Start, every DQ advance and EQ auto-advance refuse unless `SaleReward.check()` says 'allowed'.
 - **Popup storage reads are by name.** Never `chrome.storage.local.get(null)`, because the ignore log and curator cache are most of storage. `load-order.unit.spec.js` enforces it.
 - **Styles have one owner.** `styles/styles.css` has only the Manual Ignore page marks. The DQ panel styles itself from `discovery-queue/ui.js` (a second copy in styles.css once drifted), the curator button from `curator/button-style.js`.
 
@@ -336,68 +331,67 @@ Steam-Ignore-Like-a-Pro/
 19. src/surface.js
 20. src/i18n.js
 21. src/toast.js
-22. src/queue-common/sale-reward.js
-23. src/queue-common/automation-notice.js   needs i18n.js + escape.js
-24. src/curator/lease.js                before store.js
-25. src/curator/store.js                before manual-ignore/, whose adapters it backs
-26. src/curator/picks.js
-27. src/dlc.js                          after store.js (followerItem, enqueueFollowers, stageDlc)
-28. src/curator/done-marks.js           after store.js (QUEUE_KEY, PRESET_ID_PREFIX)
-29. src/preset-run.js                   after done-marks.js and presets.js
-30. src/ai-max.js                       after preset-run.js
-31. src/sw-handoff.js                   CHROMIUM ONLY (FIREFOX_OMITS). Needs getSessionID and store.js's key names
-32. src/manual-ignore/config.js
-33. src/manual-ignore/containers.js
-34. src/manual-ignore/gestures.js
-35. src/manual-ignore/mark-dom.js       read at load by ai-marks.js and ui.js
-36. src/manual-ignore/ai-marks.js
-37. src/manual-ignore/ui.js
-38. src/manual-ignore/bundle.js
-39. src/manual-ignore/creators-ui.js    after gestures.js (creatorPath, CREATOR_LINK)
-40. src/manual-ignore/marks.js
-41. src/manual-ignore/shot.js
-42. src/manual-ignore/ai-browse.js
-43. src/manual-ignore/tag-games.js
-44. src/manual-ignore/ai-page.js
-45. src/manual-ignore/ignore-manager.js
-46. src/manual-ignore/main.js          builds App from everything above
-47. src/discovery-queue/ui.js           before logic.js. Neither reads the other at load, main.js wires both
-48. src/discovery-queue/registry.js
-49. src/discovery-queue/logic.js
-50. src/discovery-queue/main.js
-51. src/explore-queue/utils.js
-52. src/explore-queue/ui.js
-53. src/explore-queue/automator.js
-54. src/explore-queue/main.js
-55. ui/icons.js                         before curator/main.js and ui/popup_*
-56. src/curator/filters.js
-57. src/curator/enumerate.js
-58. src/curator/cache.js
-59. src/curator/enqueue-service.js
-60. src/curator/button-style.js         read at load by curator/main.js
-61. src/curator/menu.js                 called at load by curator/main.js
-62. src/curator/main.js
-63. src/manual-ignore/pack-button.js    after curator/main.js (Store, DoneMarks, ButtonStyle, createButtonMenu, Picks, fetchBundle, Dlc)
-64. src/curator/drainer.js
-65. src/curator/drainer-host.js         needs utils.js, gate.js, ignore-log.js, creators.js
-66. src/undo-service.js                 needs Store + IgnoreLog
-67. ui/popup_markup.js
-68. ui/popup_settings.js
-69. ui/popup_tabs.js
-70. ui/popup_news.js
-71. ui/popup_presets.js                 before popup_queue.js, which names list jobs through it
-72. ui/popup_ai.js
-73. ui/popup_tags.js
-74. ui/popup_queue_rows.js
-75. ui/popup_queue.js
-76. ui/popup_undo.js
-77. ui/popup_history.js
-78. ui/icon-spin.js
-79. ui/snow.js
-80. ui/popup_main.js
-81. src/widget/main.js
-82. src/manual-ignore/list-frame.js     builds explore-queue/ui.js's ActionUI and reads popup_presets.js's list names
-83. src/undo-page.js                    last, because it cuts popup_markup.js's undo nodes and runs popup_undo.js's ILAP_Undo
+22. src/queue-common/automation-notice.js   needs i18n.js + escape.js
+23. src/curator/lease.js                before store.js
+24. src/curator/store.js                before manual-ignore/, whose adapters it backs
+25. src/curator/picks.js
+26. src/dlc.js                          after store.js (followerItem, enqueueFollowers, stageDlc)
+27. src/curator/done-marks.js           after store.js (QUEUE_KEY, PRESET_ID_PREFIX)
+28. src/preset-run.js                   after done-marks.js and presets.js
+29. src/ai-max.js                       after preset-run.js
+30. src/sw-handoff.js                   CHROMIUM ONLY (FIREFOX_OMITS). Needs getSessionID and store.js's key names
+31. src/manual-ignore/config.js
+32. src/manual-ignore/containers.js
+33. src/manual-ignore/gestures.js
+34. src/manual-ignore/mark-dom.js       read at load by ai-marks.js and ui.js
+35. src/manual-ignore/ai-marks.js
+36. src/manual-ignore/ui.js
+37. src/manual-ignore/bundle.js
+38. src/manual-ignore/creators-ui.js    after gestures.js (creatorPath, CREATOR_LINK)
+39. src/manual-ignore/marks.js
+40. src/manual-ignore/shot.js
+41. src/manual-ignore/ai-browse.js
+42. src/manual-ignore/tag-games.js
+43. src/manual-ignore/ai-page.js
+44. src/manual-ignore/ignore-manager.js
+45. src/manual-ignore/main.js          builds App from everything above
+46. src/discovery-queue/ui.js           before logic.js. Neither reads the other at load, main.js wires both
+47. src/discovery-queue/registry.js
+48. src/discovery-queue/logic.js
+49. src/discovery-queue/main.js
+50. src/explore-queue/utils.js
+51. src/explore-queue/ui.js
+52. src/explore-queue/automator.js
+53. src/explore-queue/main.js
+54. ui/icons.js                         before curator/main.js and ui/popup_*
+55. src/curator/filters.js
+56. src/curator/enumerate.js
+57. src/curator/cache.js
+58. src/curator/enqueue-service.js
+59. src/curator/button-style.js         read at load by curator/main.js
+60. src/curator/menu.js                 called at load by curator/main.js
+61. src/curator/main.js
+62. src/manual-ignore/pack-button.js    after curator/main.js (Store, DoneMarks, ButtonStyle, createButtonMenu, Picks, fetchBundle, Dlc)
+63. src/curator/drainer.js
+64. src/curator/drainer-host.js         needs utils.js, gate.js, ignore-log.js, creators.js
+65. src/undo-service.js                 needs Store + IgnoreLog
+66. ui/popup_markup.js
+67. ui/popup_settings.js
+68. ui/popup_tabs.js
+69. ui/popup_news.js
+70. ui/popup_presets.js                 before popup_queue.js, which names list jobs through it
+71. ui/popup_ai.js
+72. ui/popup_tags.js
+73. ui/popup_queue_rows.js
+74. ui/popup_queue.js
+75. ui/popup_undo.js
+76. ui/popup_history.js
+77. ui/icon-spin.js
+78. ui/snow.js
+79. ui/popup_main.js
+80. src/widget/main.js
+81. src/manual-ignore/list-frame.js     builds explore-queue/ui.js's ActionUI and reads popup_presets.js's list names
+82. src/undo-page.js                    last, because it cuts popup_markup.js's undo nodes and runs popup_undo.js's ILAP_Undo
     css: styles/styles.css
 ```
 

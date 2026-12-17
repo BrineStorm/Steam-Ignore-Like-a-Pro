@@ -26,7 +26,7 @@ const { loadSettingsSchema } = require('../_settings-schema.js');
 function loadController() {
     const src = (...p) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', ...p), 'utf8');
 
-    const calls = { mount: 0, unmount: 0, updateState: [], release: 0, find: 0, acquire: 0, refused: [], cleared: 0, checking: [], rewardOpts: [], warned: [] };
+    const calls = { mount: 0, unmount: 0, updateState: [], release: 0, find: 0, acquire: 0, warned: [] };
 
     // Stateful like the real panel: mount() is a no-op while one is on screen,
     // and isMounted() is what the controller checks before probing the modal.
@@ -40,9 +40,6 @@ function loadController() {
         unmount() { this._mounted = false; calls.unmount += 1; }
         updateState(running, count) { calls.updateState.push([running, count]); }
         showRefused() {}
-        showRewardRefused(pending) { calls.refused.push(pending); }
-        clearRewardLock() { calls.cleared += 1; }
-        setChecking(on) { calls.checking.push(on); }
     }
 
     // The controller only asks whether a modal is on screen and hands it to the
@@ -67,9 +64,9 @@ function loadController() {
     };
 
     // Flipped by the tests: whether the queue modal is on screen, whether the
-    // panel can be placed into it yet, the sale-reward verdict, and the
-    // automation notice's answer (a function, so a test can hold it open).
-    const state = { modalOpen: true, canInsert: true, reward: 'allowed', confirm: async () => true };
+    // panel can be placed into it yet, and the automation notice's answer (a
+    // function, so a test can hold it open).
+    const state = { modalOpen: true, canInsert: true, confirm: async () => true };
     const store = { ilap_master_enabled: true };
     const changeListeners = [];
     let observerCallback = null;
@@ -123,17 +120,12 @@ function loadController() {
             stats: { save: () => {} },
             nameExtractor: { get: () => 'Unknown Game' },
             gate: { reserve: async () => ({ ok: true }) },
-            reward: { check: async () => 'allowed', STATUS: { ALLOWED: 'allowed', PENDING: 'pending', UNKNOWN: 'unknown' } },
             palette: ILAP.SteamPalette,
         }),
         ui: new FakeUI(),
         registry,
         insertionStrategy,
         masterSwitch: ILAP.MasterSwitch,
-        reward: {
-            check: async (opts) => { calls.rewardOpts.push(opts); return state.reward; },
-            STATUS: { ALLOWED: 'allowed', PENDING: 'pending', UNKNOWN: 'unknown' },
-        },
         notice: { confirmOnce: () => state.confirm() },
         ownerId: 'dq_test',
     }, over));
@@ -264,11 +256,9 @@ test.describe('DiscoveryQueueController — teardown (unit)', () => {
 
 test.describe('DiscoveryQueueController — what Start asks first (unit)', () => {
 
-    test('a reward or notice dependency that is not the full contract refuses construction', () => {
+    test('a notice dependency that is not the full contract refuses construction', () => {
         const h = loadController();
         expect(() => h.newController()).not.toThrow();
-        expect(() => h.newController({ reward: { check: async () => 'allowed' } })).toThrow('needs deps.reward');
-        expect(() => h.newController({ reward: undefined })).toThrow('needs deps.reward');
         expect(() => h.newController({ notice: {} })).toThrow('needs deps.notice');
     });
 
@@ -295,55 +285,6 @@ test.describe('DiscoveryQueueController — what Start asks first (unit)', () =>
         expect(unhandled).toBeNull();
         expect(h.calls.warned.length).toBe(1);
         expect(ctl._starting).toBe(false);
-    });
-
-    for (const verdict of ['pending', 'unknown']) {
-        test(`a '${verdict}' sale reward refuses Start and says why`, async () => {
-            const h = loadController();
-            h.state.reward = verdict;
-            const ctl = h.newController();
-            ctl.init();
-            await tick();
-
-            await ctl._toggle();
-
-            expect(ctl.automator.isRunning).toBe(false);
-            expect(h.calls.refused).toEqual([verdict === 'pending']);   // which reason
-            expect(h.calls.cleared).toBe(0);
-            expect(h.calls.acquire).toBe(0);    // not even a registry slot
-        });
-    }
-
-    test('a check that lets Start through lifts the lock, even when the run then does not start', async () => {
-        // Refused once, earned since, then Cancel on the notice: the button must
-        // not keep asking for a queue the user has already been through.
-        const h = loadController();
-        h.state.reward = 'pending';
-        const ctl = h.newController();
-        ctl.init();
-        await tick();
-        await ctl._toggle();
-        expect(h.calls.refused).toEqual([true]);
-
-        h.state.reward = 'allowed';
-        h.state.confirm = async () => false;
-        await ctl._toggle();
-
-        expect(h.calls.cleared).toBe(1);
-        expect(ctl.automator.isRunning).toBe(false);
-    });
-
-    test('a run the sale-reward check ends mid-way locks Start and says why', async () => {
-        const h = loadController();
-        const ctl = h.newController();
-        ctl.init();
-        await tick();
-
-        ctl.automator.isRunning = true;
-        ctl.automator.refusal = 'pending';
-        ctl.automator.stop();
-
-        expect(h.calls.refused).toEqual([true]);
     });
 
     test('a dismissed automation notice starts nothing', async () => {
@@ -398,7 +339,7 @@ test.describe('DiscoveryQueueController — what Start asks first (unit)', () =>
         expect(h.calls.acquire).toBe(0);
     });
 
-    test('an earned reward and an accepted notice start the run', async () => {
+    test('an accepted notice starts the run', async () => {
         const h = loadController();
         const ctl = h.newController();
         ctl.init();
@@ -409,36 +350,5 @@ test.describe('DiscoveryQueueController — what Start asks first (unit)', () =>
         expect(h.calls.acquire).toBe(1);
         expect(ctl.automator.isRunning).toBe(true);
         ctl.automator.stop();
-    });
-
-    test('Start asks the sale reward fresh, and shows it is waiting meanwhile', async () => {
-        // A click: a queue just finished by hand must count now, not after the
-        // cached 'pending' runs out.
-        const h = loadController();
-        const ctl = h.newController();
-        ctl.init();
-        await tick();
-
-        await ctl._toggle();
-
-        expect(h.calls.rewardOpts).toEqual([{ fresh: true }]);
-        expect(h.calls.checking).toEqual([true, false]);
-        ctl.automator.stop();
-    });
-
-    test("a check that throws lifts the waiting state and reads as unreadable", async () => {
-        const h = loadController();
-        const ctl = h.newController();
-        ctl.reward = Object.assign({}, ctl.reward, { check: async () => { throw new Error('boom'); } });
-        ctl.init();
-        await tick();
-
-        await ctl._toggle();
-
-        expect(h.calls.checking).toEqual([true, false]);
-        // Unreadable, as in the loop and the Classic Discovery Queue: refused, said why.
-        expect(h.calls.refused).toEqual([false]);
-        expect(ctl.automator.isRunning).toBe(false);
-        expect(ctl._starting).toBe(false);
     });
 });

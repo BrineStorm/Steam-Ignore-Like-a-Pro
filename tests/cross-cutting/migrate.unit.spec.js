@@ -211,15 +211,16 @@ test.describe('service-worker sessionid reap (unit)', () => {
 test.describe('settings fold state (unit)', () => {
 
     test('an update drops the fold state of the settings sections, an install leaves it', async () => {
-        const fold = { ilap_dq_open: true, ilap_mi_open: false };
+        const fold = { ilap_dq_open: true, ilap_mi_open: false, ilap_sale_reward: { status: 'done' } };
         const updated = loadMigrate({ ...fold, ilap_surface_mode: 'widget' }, { alarms: true });
         updated.fire({ reason: 'update' });
         const installed = loadMigrate({ ...fold }, { alarms: true });
         installed.fire({ reason: 'install' });
         await Promise.all([updated.flush(), installed.flush()]);
-        expect(updated.removes).toEqual([['ilap_dq_open', 'ilap_mi_open']]);
+        expect(updated.removes).toEqual([['ilap_dq_open', 'ilap_mi_open', 'ilap_sale_reward']]);
         expect('ilap_dq_open' in updated.data()).toBe(false);
         expect('ilap_mi_open' in updated.data()).toBe(false);
+        expect('ilap_sale_reward' in updated.data()).toBe(false);
         expect(installed.removes).toEqual([]);
         expect(installed.data()).toMatchObject(fold);
     });
