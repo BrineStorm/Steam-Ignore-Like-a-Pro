@@ -51,6 +51,7 @@ const PROVIDERS = [
     [/ILAP\.Surface\b/, 'src/surface.js'],
     [/ILAP\.(t|i18n)\b/, 'src/i18n.js'],
     [/ILAP\.(showToast|showToastHtml|marchingAnts)\b/, 'src/toast.js'],
+    [/ILAP\.SaleReward\b/, 'src/queue-common/sale-reward.js'],
     [/ILAP\.AutomationNotice\b/, 'src/queue-common/automation-notice.js'],
     [/Curator\.Lease\b/, 'src/curator/lease.js'],
     [/Curator\.Store\b/, 'src/curator/store.js'],

@@ -9,6 +9,7 @@
 const { test, expect } = require('../_fixtures.js');
 const { setExtensionStorage, getExtensionStorage } = require('../_extension.js');
 const { interceptIgnoreApi } = require('../curator/_helpers.js');
+const { routeSaleReward } = require('../_steam-routes.js');
 const { SEL, openQueueModal } = require('./_modal.js');   // shared with palette + keep-high-score specs
 
 test.describe('Discovery Queue UI', () => {
@@ -63,7 +64,8 @@ test.describe('Discovery Queue UI', () => {
     test('Start runs the loop, ignores 14 games across a queue boundary (Continue), Stop → idle', async ({ page, context }) => {
         test.setTimeout(190_000);   // must clear the 150s counter poll below plus the modal open and the Stop assertions
         // The automation notice is accepted up front (its own spec:
-        // explore-queue/start-prompt.spec.js).
+        // explore-queue/start-prompt.spec.js). Start also asks the sale reward,
+        // live: the test account has earned it, so the run goes ahead.
         await setExtensionStorage(context, { ilap_automation_ack: true });
         await openQueueModal(page);
 
@@ -110,6 +112,15 @@ test.describe('Discovery Queue UI', () => {
             const now = Date.now();
             return Object.values(map).filter(exp => exp > now).length;
         }, { timeout: 6000 }).toBe(0);
+
+        // The run would go ahead on an unreadable answer too (the check lets it
+        // through), so a green run alone proves nothing about the route. The
+        // record the content script wrote says whether it read Steam's answer:
+        // the one live check of the real request from the content script, in
+        // either browser.
+        const { ilap_sale_reward: record } = await getExtensionStorage(context, ['ilap_sale_reward']);
+        expect(record && record.status, 'the sale-reward check could not read Steam\'s answer from the content script')
+            .toMatch(/^(done|none)$/);
     });
 
     // Cross-tab cap: two OTHER live registry slots fill the cap (2), so this tab's
@@ -155,6 +166,53 @@ test.describe('Discovery Queue UI', () => {
         }
 
         await expect(panel).toBeHidden({ timeout: 10000 });
+    });
+
+    // Start while the sale's queue reward is unearned: refused before the notice
+    // and before the cap, the button outlined in gold with the reason above it on hover.
+    // A second click asks Steam again rather than trusting the cached 'pending' (a
+    // queue just finished by hand must count at once), and is refused again. The
+    // reward is route-faked to 0 of 3, so this holds whatever the account has earned.
+    test('Start is refused while the sale reward is unearned, locked with the reason on hover', async ({ page, context }) => {
+        const calls = await interceptIgnoreApi(context);
+        await routeSaleReward(context, { earned: 0 });
+        let rewardRequests = 0;
+        page.on('request', (r) => { if (r.url().includes('GetClaimedSaleRewards')) rewardRequests++; });
+        await openQueueModal(page);
+
+        const btn = page.locator(SEL.button);
+        await expect(btn).toBeVisible({ timeout: 10000 });
+        await btn.click();
+
+        await expect(btn).toHaveClass(/locked/, { timeout: 10000 });
+        await btn.hover();
+        // Visible, not merely present: Steam's modal is a top-layer <dialog>, and
+        // only what is drawn inside it shows above it.
+        const tip = page.locator('.ilap-dq-tip');
+        await expect(tip).toBeVisible();
+        await expect(tip).toContainText(/one queue completely by hand/i);
+        // Above the button, not over the card below it.
+        const tipBox = await tip.boundingBox();
+        expect(tipBox.y + tipBox.height).toBeLessThanOrEqual((await btn.boundingBox()).y);
+        // The tip takes no pointer events, which hit-testing skips: lift that for
+        // the probe only.
+        expect(await tip.evaluate((el) => {
+            el.style.pointerEvents = 'auto';
+            const r = el.getBoundingClientRect();
+            const onTop = el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+            el.style.pointerEvents = '';
+            return onTop;
+        })).toBe(true);
+        await expect(page.locator('.ilap-notice')).toHaveCount(0);
+        await expect(btn).not.toHaveClass(/running/);
+
+        const asked = rewardRequests;
+        expect(asked).toBeGreaterThan(0);
+        await btn.click();
+        await expect.poll(() => rewardRequests).toBeGreaterThan(asked);
+        await expect(btn).not.toHaveClass(/checking/);
+        await expect(btn).toHaveClass(/locked/);
+        expect(calls).toHaveLength(0);
     });
 
     // The one-time automation notice drawn over Steam's modal: answering it must

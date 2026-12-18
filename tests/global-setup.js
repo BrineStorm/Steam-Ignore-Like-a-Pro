@@ -1,15 +1,18 @@
 // Runs once before the suite: snapshot the account's currently-ignored appids so
-// globalTeardown can un-ignore exactly the games the tests add (see _cleanup.js).
-// Also turns the account's "Hide ignored items" back on when something switched
-// it off.
+// globalTeardown can un-ignore exactly the games the tests add (see _cleanup.js),
+// and ask whether a Steam sale's queue reward is still to be earned, which keeps
+// the live queue specs out of the queue (see _sale-reward.js). Also turns the
+// account's "Hide ignored items" back on when something switched it off.
 
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('@playwright/test');
 const { SNAPSHOT_FILE, AUTH_FILE, newContext, fetchIgnored } = require('./_cleanup.js');
+const { liveSaleRewardVerdict, VERDICT_ENV, UNREADABLE } = require('./_sale-reward.js');
 
 module.exports = async () => {
     await snapshotIgnored();
+    await askSaleReward();
     await hideIgnoredItems();
 };
 
@@ -41,6 +44,39 @@ async function hideIgnoredItems() {
         console.warn(`[search-pref] setup: could not check "Hide ignored items" (${e.message}).`);
     } finally {
         if (browser) await browser.close();
+    }
+}
+
+// Workers inherit the environment globalSetup leaves behind.
+async function askSaleReward() {
+    let browser;
+    let verdict = 'unknown';
+    let detail = 'no answer';
+    let account = null;
+    try {
+        browser = await chromium.launch();
+        const context = await browser.newContext(
+            fs.existsSync(AUTH_FILE) ? { storageState: AUTH_FILE } : {});
+        ({ verdict, account, detail } = await liveSaleRewardVerdict(await context.newPage()));
+    } catch (e) {
+        console.warn(`[sale-reward] setup: check failed (${e.message}).`);
+    } finally {
+        if (browser) await browser.close();
+    }
+    // Signed in and still unreadable after the retries: Steam changed the route
+    // or the answer, and the product's check now lets every run through. The
+    // live specs skip, and sale-reward-account.spec.js fails on it. Setup itself
+    // does not throw, so `npm run test:auth` can still repair a session.
+    if (verdict === 'unknown' && account) {
+        process.env[VERDICT_ENV] = UNREADABLE;
+        console.error(`[sale-reward] setup: ${detail} → the product's check cannot read Steam's answer for a signed-in account.`);
+        return;
+    }
+    process.env[VERDICT_ENV] = verdict;
+    if (verdict === 'allowed') {
+        console.log(`[sale-reward] setup: ${detail} → allowed — the live queue specs run.`);
+    } else {
+        console.warn(`[sale-reward] setup: ${detail} → ${verdict} — the live Discovery Queue specs SKIP (earn the sale reward by hand first).`);
     }
 }
 

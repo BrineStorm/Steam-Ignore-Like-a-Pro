@@ -91,6 +91,11 @@ You can freely switch between the two views with the toggle in the settings, and
 
 ## Automation helpers
 
+> [!WARNING]
+> **Sale rewards stay yours to earn.** During a Steam sale with Discovery Queue rewards, auto-ignore in the Discovery Queue waits, and the Classic Discovery Queue still ignores but leaves Next to you, until you've gone through **one** queue yourself.
+>
+> We recommend version 1.4.3 or later.
+
 ### Curator Ignore Queue
 
 Stage a whole curator's list into an ignore queue from the curator page, optionally filtered, and let the extension work through it at a measured pace. Jobs can be paused, resumed, or dropped while they run, and progress is visible in the interface. On Chrome/Edge the queue keeps draining in the background with no Steam tab open. On Firefox it advances while a Steam Store page is open. Games in your library and on your wishlist are skipped and counted.
@@ -181,7 +186,7 @@ Steam itself ignores one game at a time. With the extension you can, for example
 <details>
 <summary><strong>Does using this extension comply with Steam's rules?</strong></summary>
 
-Yes, as far as ignores and un-ignores by gesture, button or hotkey go. Each one fires once per action you take, like a click on Steam's "Ignore" button. The queue helpers, the High and Max AI filter levels, the High Tags filter level, the ignore queue (curator lists, built-in lists with their auto-update, bundles and DLCs) and bulk undo are automation. Section 4.C of the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) prohibits non-human-controlled interaction with Steam, including earning rewards or progress without genuine user input, so use the automation features at your own discretion and with the risk in mind. During a Steam sale with Discovery Queue rewards, a queue that a helper goes through can count towards them. The extension has a built-in safeguard that paces the requests it sends to Steam, one at a time. The final word, however, belongs to Valve, along with the company's stance on and measures against this or any other Steam automation extension.
+Yes, as far as ignores and un-ignores by gesture, button or hotkey go. Each one fires once per action you take, like a click on Steam's "Ignore" button. The queue helpers, the High and Max AI filter levels, the High Tags filter level, the ignore queue (curator lists, built-in lists with their auto-update, bundles and DLCs) and bulk undo are automation. Section 4.C of the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) prohibits non-human-controlled interaction with Steam, including earning rewards or progress without genuine user input, so use the automation features at your own discretion and with the risk in mind. The extension doesn't earn sale rewards for you and isn't designed to. It also has a built-in safeguard that paces the requests it sends to Steam, one at a time. The final word, however, belongs to Valve, along with the company's stance on and measures against this or any other Steam automation extension.
 
 </details>
 

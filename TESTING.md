@@ -87,7 +87,7 @@ A new UI change comes with its line in one of these specs.
 | Folder | What it covers |
 |---|---|
 | `tests/manual-ignore/` | Gestures, shortcuts and badges on store pages: swipes and their reasons, the deferred MI queue, containers by page type, bundles and creators, the AI tab's browsing level, the master switch, a session that ends in another tab |
-| `tests/discovery-queue/` | The panel in Steam's queue modal: Start and Stop, Keep High Score against Steam's review palette, the cross-tab cap |
+| `tests/discovery-queue/` | The panel in Steam's queue modal: Start and Stop, Keep High Score against Steam's review palette, the cross-tab cap, the sale-reward lock |
 | `tests/explore-queue/` | The Classic Discovery Queue helper: the start prompt, modes, intent across reloads, the HIGH AI level, the decision matrix |
 | `tests/popup/` | The toolbar popup: settings, tabs, the built-in lists, the AI tab, the queue, Undo, languages, the height budget, motion, accessibility |
 | `tests/curator/` | Enumerate, stage and drain: the curator-page button, the drainer stubbed and live, the shipping service worker live |

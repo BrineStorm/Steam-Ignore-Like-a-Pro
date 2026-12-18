@@ -34,6 +34,7 @@ const noopAdapters = () => ({
     stats: { save: () => {} },
     nameExtractor: { get: () => 'Unknown Game' },
     gate: { reserve: async () => ({ ok: true }) },
+    reward: { check: async () => 'allowed', STATUS: { ALLOWED: 'allowed', PENDING: 'pending' } },
     palette: PALETTE,
 });
 
@@ -280,14 +281,96 @@ test.describe('DQ end-of-queue / exhausted pool (unit)', () => {
         expect(a.processedCount).toBe(0);       // nothing was ignorable
     });
 
-    test('a stopped loop makes no advance', async () => {
+    // Every advance is queue progress, and a sale can begin mid-run: the loop
+    // asks the sale reward before each one, not only at Start (which the
+    // controller asks). Refused, it stops where it is and says why.
+    test('a pending sale reward before an advance stops the loop without clicking', async () => {
         const { Automator } = loadAutomator([], instant);
-        const a = new Automator(noopAdapters());
+        const a = new Automator(Object.assign(noopAdapters(), {
+            reward: { check: async () => 'pending', STATUS: { ALLOWED: 'allowed', PENDING: 'pending' } },
+        }));
+        const { dialog, cont } = fakeDialog('interstitial');
         const clicks = [];
         a._clickWithDelay = (el) => { clicks.push(el); return Promise.resolve(); };
+
+        a.isRunning = true;
+        expect(await a._processCurrentSlide(dialog)).toBe(false);
+        expect(clicks).toEqual([]);
+        expect(cont.clicked).toBeUndefined();
+        expect(a.refusal).toBe('pending');
+    });
+
+    // As an unreadable answer does: the check never stops a run on its own failure.
+    test('a sale-reward check that throws lets the advance go ahead', async () => {
+        const { Automator } = loadAutomator([], instant);
+        const a = new Automator(Object.assign(noopAdapters(), {
+            reward: { check: async () => { throw new Error('Extension context invalidated.'); }, STATUS: { ALLOWED: 'allowed', PENDING: 'pending' } },
+        }));
+        const { dialog } = fakeDialog('interstitial');
+        const clicks = [];
+        a._clickWithDelay = (el) => { clicks.push(el); return Promise.resolve(); };
+
+        a.isRunning = true;
+        await a._processCurrentSlide(dialog);
+        expect(clicks).toHaveLength(1);
+        expect(a.refusal).toBeNull();
+    });
+
+    test('a Stop landing during the sale-reward check is not followed by an advance', async () => {
+        const { Automator } = loadAutomator([], instant);
+        let release;
+        const a = new Automator(Object.assign(noopAdapters(), {
+            reward: { check: () => new Promise(r => { release = () => r('allowed'); }), STATUS: { ALLOWED: 'allowed', PENDING: 'pending' } },
+        }));
+        const { dialog } = fakeDialog('interstitial');
+        const clicks = [];
+        a._clickWithDelay = (el) => { clicks.push(el); return Promise.resolve(); };
+
+        a.isRunning = true;
+        const pending = a._processCurrentSlide(dialog);
+        await new Promise(r => setTimeout(r, 0));
+        a.stop();
+        release();
+        expect(await pending).toBe(false);
+        expect(clicks).toEqual([]);
+    });
+
+    test("a Stop during the check is the user's, not a refusal: no lock recorded", async () => {
+        const { Automator } = loadAutomator([], instant);
+        let release;
+        const a = new Automator(Object.assign(noopAdapters(), {
+            reward: { check: () => new Promise(r => { release = () => r('pending'); }),
+                STATUS: { ALLOWED: 'allowed', PENDING: 'pending' } },
+        }));
+        const { dialog } = fakeDialog('interstitial');
+        a._clickWithDelay = () => Promise.resolve();
+
+        a.isRunning = true;
+        const pending = a._processCurrentSlide(dialog);
+        await new Promise(r => setTimeout(r, 0));
+        a.stop();
+        release();
+        expect(await pending).toBe(false);
+        expect(a.refusal).toBeNull();
+    });
+
+    test('a stopped loop asks nothing before an advance', async () => {
+        const { Automator } = loadAutomator([], instant);
+        let asked = 0;
+        const a = new Automator(Object.assign(noopAdapters(), {
+            reward: { check: async () => { asked++; return 'allowed'; },
+                STATUS: { ALLOWED: 'allowed', PENDING: 'pending' } },
+        }));
         a.isRunning = false;
         expect(await a._advance({}, 0)).toBe(false);
-        expect(clicks).toEqual([]);
+        expect(asked).toBe(0);
+    });
+
+    test('a reward dependency that is not the full contract refuses construction', async () => {
+        const { Automator } = loadAutomator([], instant);
+        expect(() => new Automator(Object.assign(noopAdapters(), { reward: undefined }))).toThrow('needs deps.reward');
+        expect(() => new Automator(Object.assign(noopAdapters(), { reward: { check: async () => 'allowed' } })))
+            .toThrow('needs deps.reward.STATUS');
     });
 
     // The Continue guard. A card in the centred slot with no Next arrow is a dead

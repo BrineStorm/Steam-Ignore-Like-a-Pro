@@ -6,8 +6,8 @@
 //  1. the default `ilap_surface_mode` on install and update — a fresh install
 //     gets the on-page widget, a profile from a build without the key keeps the
 //     toolbar popup;
-//  2. dropping keys no build reads any more on update: the settings sections'
-//     fold state and the sale-reward answer;
+//  2. dropping the settings sections' fold state on update, as the sections
+//     no longer fold;
 //  3. reaping the service worker's sessionid cache where no worker exists;
 //  4. the news dots' seen marks (src/news.js): all seen on install, armed on
 //     an update;
@@ -55,9 +55,8 @@
                     chrome.storage.local.remove('ilap_ai_keep_removed');
                 }
             });
-            // The settings sections fold no more, so their fold state is dead, and
-            // so is the cached sale-reward answer of the check 1.4.2 removed.
-            chrome.storage.local.remove(['ilap_dq_open', 'ilap_mi_open', 'ilap_sale_reward']);
+            // The settings sections fold no more, so their fold state is dead.
+            chrome.storage.local.remove(['ilap_dq_open', 'ilap_mi_open']);
         }
     });
 

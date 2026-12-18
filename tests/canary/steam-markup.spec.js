@@ -37,6 +37,9 @@ const { PALETTE } = require('../_palette.js');
 // The curator id and the product's own recommendations URL — same principle as
 // the palette above: read out of src/, not retyped here.
 const { CURATOR_ID, curatorPath, recommendationsPath } = require('../_curator.js');
+// The sale-reward check, run as the product runs it (src/queue-common/sale-reward.js builds
+// the request and reads the answer); only the network is the canary's.
+const { loadSaleReward, claimedResponse, ENDPOINT } = require('../_sale-reward.js');
 // The anonymous store reads (src/steam-net.js), run as the product runs them.
 const { loadSteamNet } = require('../_steam-net.js');
 
@@ -362,5 +365,33 @@ test.describe('Steam markup canary', () => {
         expect(tags.every(t => Number.isInteger(t.tagid) && typeof t.weight === 'number'),
             `a GetItems tag has no numeric weight: ${JSON.stringify(tags.slice(0, 5))}`)
             .toBe(true);
+    });
+
+    // Not markup but the same kind of dependency: the queue automators gate on
+    // the sale reward, read from the store's own /um/ route with the session's
+    // cookies. That check lets a run through whenever the answer cannot be
+    // read, so a route Steam removed would switch it off without a sound: this
+    // is the alarm for it. The canary has no session, so it sends the PRODUCT's
+    // own request (src/queue-common/sale-reward.js builds it) signed out and
+    // expects what a living route says to that: 200 with Steam's "not logged
+    // on" result (8) in its header. A removed method answers 404 with no result.
+    test('the sale reward route still answers the product\'s request', async ({ request }) => {
+        const seen = [];
+        const { SaleReward, store } = loadSaleReward({
+            account: null,
+            fetchWithTimeout: async (url, opts) => {
+                const res = await request.get(url, { headers: opts.headers });
+                const body = await res.body();
+                seen.push({ url, status: res.status(), eresult: res.headers()['x-eresult'] });
+                return claimedResponse(body, { status: res.status(), eresult: res.headers()['x-eresult'] });
+            },
+        });
+        await SaleReward.check();
+
+        const asked = seen.find(r => r.url.startsWith(ENDPOINT));
+        expect(asked, 'the reward check no longer asks GetClaimedSaleRewards: update this guard').toBeTruthy();
+        expect(asked.status, 'the route is gone: every check reads unknown and lets runs through').toBe(200);
+        expect(asked.eresult, 'no Steam result for a signed-out request: the route changed').toBe('8');
+        expect(store[SaleReward.CACHE_KEY].status).toBe('unknown');
     });
 });

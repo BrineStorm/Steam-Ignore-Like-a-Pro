@@ -152,11 +152,11 @@
     const DLC_JOBS_MAX = 10;
 
     // --- chrome.storage.local wrappers --------------------------------------
-    // Duplicated on purpose. FIFTEEN copies, and this is the list — a reader who
+    // Duplicated on purpose. SIXTEEN copies, and this is the list — a reader who
     // finds one that is not here has found a drift, not a discovery:
     //   gate.js, curator/lease.js, this file, curator/done-marks.js, curator/cache.js,
     //   discovery-queue/registry.js, ignore-log.js, background.js, creators.js,
-    //   queue-common/automation-notice.js,
+    //   queue-common/sale-reward.js, queue-common/automation-notice.js,
     //   manual-ignore/list-frame.js, preset-run.js, ai-max.js, and inline in
     //   explore-queue/utils.js (QueueSettings, RunLedger) and dlc.js (enabled).
     // popup.html does not load utils.js, and a shared shim would be a new

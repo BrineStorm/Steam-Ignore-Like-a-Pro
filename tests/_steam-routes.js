@@ -93,4 +93,22 @@ async function signOutElsewhere(context) {
     await context.clearCookies({ name: /^steam(LoginSecure|Refresh_steam)$/ });
 }
 
-module.exports = { interceptIgnoreApi, routeUserdata, routeLoginProbe, signOutElsewhere };
+// Stub Steam's Discovery Queue sale reward (src/queue-common/sale-reward.js): a definition
+// running around now, and an account that has earned `earned` of its `perDef`
+// items. Lets a spec drive the locked path whatever the real account holds and
+// whether or not a sale is on. The answer is protobuf with Steam's result code
+// in a header, as the store's /um/ route sends it.
+async function routeSaleReward(context, { earned, perDef = 3 }) {
+    const { ENDPOINT, encodeClaimed } = require('./_sale-reward.js');
+    const now = Math.floor(Date.now() / 1000);
+    const def = {
+        sale_reward_def_id: 1, rtime_start_time: now - 3600, rtime_end_time: now + 86400,
+        num_items_per_def: perDef, reward_def_type: 2,
+    };
+    await context.route(ENDPOINT + '**', (route) => route.fulfill({
+        status: 200, contentType: 'application/octet-stream', headers: { 'x-eresult': '1' },
+        body: encodeClaimed({ granted: earned || undefined, earned: earned || undefined, def }),
+    }));
+}
+
+module.exports = { interceptIgnoreApi, routeUserdata, routeLoginProbe, signOutElsewhere, routeSaleReward };

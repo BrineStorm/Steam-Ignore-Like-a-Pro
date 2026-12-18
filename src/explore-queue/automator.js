@@ -19,12 +19,17 @@
             need(deps.gate, ['reserve', 'reportRateLimited'], 'gate');
             need(deps.settings, ['read', 'subscribe', 'disableQueue'], 'settings');
             need(deps.ui, ['applyVisuals', 'clearStartPrompt', 'clearVisuals', 'removeToast',
-                'showIgnoredToast', 'showStartPrompt', 'updateRunButtonMode'], 'ui');
+                'showAdvanceLock', 'clearAdvanceLock', 'showIgnoredToast', 'showStartPrompt',
+                'updateRunButtonMode'], 'ui');
             need(deps.navGuard, ['authorizeNextStep', 'consumeAuthorization', 'getActiveAppid',
                 'getUserIntent', 'resetState', 'setActiveAppid', 'setIntent'], 'navGuard');
             need(deps.context, ['getAppID', 'getGameContainer', 'getNextButton', 'isQueuePage'], 'context');
             need(deps.analyzer, ['getState'], 'analyzer');
             need(deps.decisionEngine, ['decide'], 'decisionEngine');
+            need(deps.reward, ['check'], 'reward');               // src/queue-common/sale-reward.js
+            if (!deps.reward.STATUS || !deps.reward.STATUS.ALLOWED || !deps.reward.STATUS.PENDING) {
+                throw new TypeError('[ILAP] ExploreAutomator needs deps.reward.STATUS');
+            }
             need(deps.notice, ['confirmOnce'], 'notice');         // src/queue-common/automation-notice.js
             need(deps.runs, ['open', 'isLive', 'close'], 'runs'); // explore-queue/utils.js RunLedger
             need(deps.wishlist, ['has'], 'wishlist');             // has(appid) → true | false | null (read failed)
@@ -42,6 +47,7 @@
             this.context = deps.context;
             this.analyzer = deps.analyzer;
             this.decisionEngine = deps.decisionEngine;
+            this.reward = deps.reward;
             this.notice = deps.notice;
             this.runs = deps.runs;
             this.wishlist = deps.wishlist;
@@ -174,6 +180,7 @@
             if (globalOff || !this.currentSettings.queueOn) {
                 this._stopAutomation();
                 this.ui.removeToast();
+                this.ui.clearAdvanceLock();
                 if (globalOff) this.ui.clearVisuals();
                 return;
             }
@@ -349,8 +356,20 @@
             const nextBtn = this.context.getNextButton();
 
             if (shouldNext && nextBtn) {
-                this.ui.showIgnoredToast(name, () => { this._stopAutomation(); });
-                this._scheduleNextClick(nextBtn, TIMING.IGNORE_ADVANCE_DELAY_MS);
+                // An advance the user did not click is queue progress, and while
+                // the sale's queue reward is unearned that progress is theirs to
+                // make: the ignore stands, the run stays on, and Next is theirs —
+                // outlined, saying why.
+                // A throw here lets the advance go on, as an unreadable answer does.
+                const STATUS = this.reward.STATUS;
+                const reward = await this.reward.check().catch(() => STATUS.ALLOWED);
+                if (stops !== this._stops) return true;
+                if (reward === STATUS.ALLOWED) {
+                    this.ui.showIgnoredToast(name, () => { this._stopAutomation(); });
+                    this._scheduleNextClick(nextBtn, TIMING.IGNORE_ADVANCE_DELAY_MS);
+                } else {
+                    this.ui.showAdvanceLock(nextBtn);
+                }
             }
             return true;
         }

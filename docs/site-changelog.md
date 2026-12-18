@@ -5,6 +5,9 @@ version heading, newest first, followed by plain bullets. A plain line before th
 bullets becomes that release's one-line lede. Bullets are one line each, with no
 markdown inside.
 
+## 1.4.3
+- The sale reward check is back. During a Steam sale with Discovery Queue rewards, the queue helpers leave Next to the user until one queue is done by hand.
+
 ## 1.4.2
 - AI filter in Steam search. A new block beside the results has the AI level slider and a Hide AI games box.
 - Games that removed their AI disclosure stay ignored by default. The switch shows at High and Max.

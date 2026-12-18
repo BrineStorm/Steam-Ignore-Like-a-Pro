@@ -7,6 +7,11 @@ which are the only place the version number lives.
 No release dates here on purpose. The store listings show them, and a date in a
 tracked file is one more thing that can quietly stop being true.
 
+## 1.4.3
+
+- **The sale reward check is back.** During a Steam sale with Discovery Queue rewards, the
+  queue helpers leave Next to the user until one queue is done by hand.
+
 ## 1.4.2
 
 - **AI filter in Steam search.** A new block beside the results has the AI level slider and a Hide
