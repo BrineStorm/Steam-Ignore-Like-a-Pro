@@ -18,7 +18,7 @@ Steam's native "Ignore" button is missing on many Steam pages and widgets, and w
 
 ## How do I ignore many games on Steam at once?
 
-Steam itself ignores one game at a time. With the extension you can, for example, add a built-in list (games with AI content, Denuvo, kernel access, invasive EULA terms, known bad games and more) or a curator's whole list to the ignore queue, ignore a whole bundle or a game with all its DLCs with one gesture, ignore a developer or publisher without opening its page, or set up bulk ignore as you browse the store by turning on the High level of the AI game or Tags filter.
+Steam itself ignores one game at a time. With the extension you can, for example, add a built-in list (games with AI content, Denuvo, OS kernel access, invasive EULA terms, known bad games and more) or a curator's whole list to the ignore queue, ignore a whole bundle or a game with all its DLCs with one gesture, ignore all games of a developer or publisher without opening its page, or set up bulk ignore as you browse the store by turning on the High level of the AI game or Tags filter.
 
 ## Does using this extension comply with Steam's rules?
 
