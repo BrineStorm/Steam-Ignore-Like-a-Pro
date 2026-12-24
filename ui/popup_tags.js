@@ -166,7 +166,10 @@
             const hints = LEVEL_HINTS.map((key, i) =>
                 `<div class="ai-level-hint" data-level="${i}">${esc(t(key))}</div>`).join('');
             const search = esc(t('tags_search'));
-            this.pane.innerHTML = `<div class="list-title">${esc(t('tags_title'))}</div>`
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
+            this.pane.innerHTML = `<div class="list-title tags-title-row"><span>${esc(t('tags_title'))}</span>`
+                + `<span class="tags-steam" tabindex="0" role="note" aria-describedby="tags-steam-tip" hidden>Steam · <span class="tags-steam-n"></span>`
+                + `<span class="tags-steam-tip" id="tags-steam-tip" role="tooltip"><b>${esc(t('tags_have'))}</b><span class="tags-steam-names"></span></span></span></div>`
                 + `<div class="ai-level"><div class="ai-level-row"><div class="ai-level-track">`
                 + `<input type="range" id="tags-level" min="${LEVELS.OFF}" max="${LEVELS.HIGH}" step="1" aria-label="${esc(t('tags_level'))}">`
                 + `<div class="ai-level-ticks" aria-hidden="true">${ticks}<span class="ai-level-ghost"></span></div></div>`
@@ -184,6 +187,21 @@
                 + `<div class="tags-none">${esc(t('tags_none'))}</div>`
                 + `<div class="tags-chip-tip" aria-hidden="true"></div>`;
             Slider.preview(this.pane.querySelector('.ai-level-track'), this.pane.querySelector('#tags-level'), LEVELS.HIGH);
+        }
+
+        // The tags the account excludes in its Steam store preferences, read
+        // only: they count at every level, and Steam is where they change.
+        // Their count by the title, their names in its tip, one a line: the
+        // pane has no height to spare for them under the chips.
+        _paintSteam() {
+            const names = [...this.excluded].filter(id => Catalog.has(id))
+                .map(id => Catalog.name(id, this._lang)).sort((a, b) => a.localeCompare(b, this._lang));
+            const mark = this.pane.querySelector('.tags-steam');
+            mark.hidden = !names.length;
+            const n = names.length.toLocaleString(this._lang);
+            mark.querySelector('.tags-steam-n').textContent = n;
+            mark.setAttribute('aria-label', 'Steam · ' + n);
+            mark.querySelector('.tags-steam-names').textContent = names.join('\n');
         }
 
         // "Check a game's top {n} tags" with the numbered tags at {n}, one
@@ -306,7 +324,8 @@
         }
 
         // The tags whose name has what the search says. None: the list says so
-        // in its one row. A picked tag, and a tag the account excludes on
+        // in its one row, once the search is long enough to look inside names
+        // (TagCatalog.inside). A picked tag, and a tag the account excludes on
         // Steam, shows greyed (the latter with its tip), and Enter starts on
         // the first one that can be picked.
         _suggest() {
@@ -317,7 +336,8 @@
             this._active = pickable >= 0 ? pickable : (this._hits.length ? 0 : -1);
             const list = this.pane.querySelector('#tags-suggest');
             this._stopFade(list);
-            const none = !!query && !this._hits.length;
+            const none = !!query && !this._hits.length && Catalog.inside(query);
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             list.innerHTML = none ? `<li class="tags-nomatch" role="option" aria-disabled="true">${esc(t('tags_no_match'))}</li>`
                 : this._hits.map(id => {
                     const have = this.excluded.has(id);
@@ -475,6 +495,7 @@
             const picked = this.pane.querySelector('.tags-picked');
             if (picked.dataset.ids !== this.ids.join(',')) {
                 picked.dataset.ids = this.ids.join(',');
+                // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
                 picked.innerHTML = this.ids.map(id => {
                     const name = Catalog.name(id, this._lang);
                     return `<li class="tags-chip" data-tag="${id}"><span class="tags-chip-name">${esc(name)}</span>`
@@ -485,6 +506,7 @@
             }
             this.pane.querySelectorAll('.tags-chip-x').forEach(el => { el.disabled = off; });
             this.pane.querySelector('.tags-none').hidden = this.ids.length > 0;
+            this._paintSteam();
             const search = this.pane.querySelector('#tags-search');
             const full = this.ids.length >= Settings.MAX_TAGS;
             // A field disabled under the focus drops it: the last tag's remove takes it.

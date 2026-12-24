@@ -5,6 +5,14 @@ version heading, newest first, followed by plain bullets. A plain line before th
 bullets becomes that release's one-line lede. Bullets are one line each, with no
 markdown inside.
 
+## 1.4.4
+- 🎄 New Year greetings for everyone! The panel greets you at New Year and turns on the snow.
+- The Tags tab shows how many tags you excluded in your Steam store preferences, with their names on hover.
+- A tag search of one or two letters, such as 2D or VR, shows only the exact tag.
+- Undo un-ignores only the DLCs that were ignored along with their game.
+- Fixed the Classic Discovery Queue helper ignoring games you had un-ignored by hand.
+- Updated the built-in lists.
+
 ## 1.4.3
 - The sale reward check is back. During a Steam sale with Discovery Queue rewards, the queue helpers leave Next to the user until one queue is done by hand.
 

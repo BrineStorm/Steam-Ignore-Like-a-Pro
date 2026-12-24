@@ -86,19 +86,23 @@
     const LETTER_GAP = 1.2;
     // Cropped to the capitals' band (5 to 17), at the svg's height.
     function drawCode(svg, code) {
-        let pen = null, right = 0, paths = '';
+        let pen = null, right = 0;
+        const paths = [];
         for (const ch of code) {
             const g = LANG_GLYPHS[ch];
             if (!g) continue;
             if (pen === null) pen = -g.l;
-            paths += `<path transform="translate(${pen.toFixed(2)} 0)" d="${g.d}"/>`;
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('transform', `translate(${pen.toFixed(2)} 0)`);
+            path.setAttribute('d', g.d);
+            paths.push(path);
             right = pen + g.r;
             pen += g.a + LETTER_GAP;
         }
         const h = Number(svg.getAttribute('height')) || 12;
         svg.setAttribute('viewBox', `0 5 ${right.toFixed(2)} 12`);
         svg.setAttribute('width', (right * h / 12).toFixed(2));
-        svg.innerHTML = paths;
+        svg.replaceChildren(...paths);
     }
 
     class TabBar {

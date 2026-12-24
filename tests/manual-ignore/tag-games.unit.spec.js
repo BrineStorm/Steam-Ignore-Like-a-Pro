@@ -284,7 +284,17 @@ test.describe('Steam tags — the catalog (unit)', () => {
         expect(c.search('Pixel Graphics', 'ru', 8)[0]).toBe(PIXEL);
         expect(c.search('grafica pixelata', 'ro', 8)).toContain(PIXEL);
         expect(c.search('  ', 'en', 8)).toEqual([]);
-        expect(c.search('a', 'en', 5)).toHaveLength(5);
+        expect(c.search('act', 'en', 5)).toHaveLength(5);
+    });
+
+    test('a search of one or two letters matches a whole name only, except in Chinese, Japanese and Korean', () => {
+        const c = catalog({
+            ids: [1, 2, 3],
+            names: { en: ['2D', '2D Platformer', 'Action'], 'zh-CN': ['2D', '2D 平台', '动作'] },
+        });
+        expect(c.search('2d', 'en', 8)).toEqual([1]);
+        expect(c.search('a', 'en', 8)).toEqual([]);
+        expect(c.search('动', 'zh-CN', 8)).toEqual([3]);
     });
 
     test('a name that starts with the search comes before one that only has it', () => {

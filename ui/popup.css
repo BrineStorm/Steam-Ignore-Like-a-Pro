@@ -12,7 +12,7 @@
     --accent: #45A1FA;
     --toggle: #2f6fd0;
     --danger: #ee1c25;
-    /* A lighter red than --danger: 12px text on the card needs 4.5:1 (Section 508). */
+    /* A lighter red than --danger: 12px text on the card needs 4.5:1 (accessibility). */
     --danger-text: #ff5a5f;
     --chip: #0a0f16;
     /* A control or row under the pointer, and the picked row of a list. */
@@ -118,6 +118,29 @@ h3 {
 }
 .header-title-wrapper { display: flex; align-items: center; gap: 10px; }
 .header-title-wrapper img { width: 30px; height: 30px; border-radius: 6px; }
+/* The holiday wheel in place of the name (ui/snow.js): the name, the greeting
+   and the thanks roll up as on a combination lock, the width follows the line
+   in view, and the snowflake after it moves with it. */
+.ilap-title.greeting { display: inline-flex; align-items: center; white-space: nowrap; }
+/* Where the baseline put it beside the name. */
+.ilap-title.greeting #snow-btn { position: relative; top: 1px; }
+.ilap-reel { position: relative; display: inline-block; overflow: hidden; transition: width .45s cubic-bezier(.3, 1.25, .5, 1); }
+.ilap-reel > span {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    display: flex; align-items: center; white-space: nowrap;
+    /* Japanese, on two lines, breaks only where its text marks it (U+200B
+       in i18n.js). */
+    word-break: keep-all;
+    transform: translateY(100%);
+}
+.ilap-reel > .on { transform: none; }
+.ilap-reel > .gone { transform: translateY(-100%); }
+.ilap-reel > .roll { transition: transform .45s cubic-bezier(.3, 1.25, .5, 1); }
+@media (prefers-reduced-motion: reduce) {
+    .ilap-reel > span, .ilap-reel > .gone { transform: none; opacity: 0; }
+    .ilap-reel > .on { opacity: 1; }
+    .ilap-reel > .roll { transition: opacity .45s ease; }
+}
 /* The snow button after the title (ui/snow.js): a blue snowflake on the
    baseline, paler with a glow while the snow is on. Hover turns it and grows it. */
 #snow-btn {
@@ -379,7 +402,7 @@ input:checked ~ .wide-track .wide-label:last-child { color: #fff; }
 /* Every small tooltip of the panel is one box: hidden until its trigger
    shows it, the inset fill, a hairline in the accent, a drop shadow, small
    bold type. Each tip's own rule keeps its place, its width and its delay. */
-:is(.undo-tip, .count-tip, .dq-next-tip, .dlc-follow-tip, .dq-master-tip, .tab-tip, .ai-shot-tip, .ai-opt-tip, .ai-check-tip, .ai-level-tip, .list-tip, .list-dot-tip, .list-auto-tip, .queue-filter-tip, .queue-skip-tip, .queue-lock-tip, .tags-have-tip, .tags-chip-tip) {
+:is(.undo-tip, .count-tip, .dq-next-tip, .dlc-follow-tip, .dq-master-tip, .tab-tip, .ai-shot-tip, .ai-opt-tip, .ai-check-tip, .ai-level-tip, .list-tip, .list-dot-tip, .list-auto-tip, .queue-filter-tip, .queue-skip-tip, .queue-lock-tip, .tags-have-tip, .tags-chip-tip, .tags-steam-tip, .list-done-tip) {
     visibility: hidden; opacity: 0;
     position: absolute; z-index: 1001; padding: 5px 8px;
     background: var(--inset); color: var(--text);
@@ -885,9 +908,10 @@ select option { background: var(--menu); color: #fff; }
     .tab > .news-dot { transform: none; transition: opacity .2s ease, visibility 0s .2s; }
 }
 /* The new rows inside it: a dot after the name. They go with the menu's dot
-   while the menu is shut, so they need no motion. */
+   while the menu is shut, so they need no motion. It hangs past the line's
+   end, so it never takes a line of its own (ja, hu). */
 .news::after {
-    content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: .15em;
+    content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 -12px 0 6px; vertical-align: .15em;
     border-radius: 50%; background: var(--accent);
 }
 #tabbar { position: relative; display: flex; flex: 2 1 0; min-width: 0; }
@@ -1589,6 +1613,15 @@ select option { background: var(--menu); color: #fff; }
 .tags-chip-tip { top: 0; left: 0; width: max-content; max-width: calc(100% - 32px); white-space: normal; }
 .tags-chip-tip.on { visibility: visible; opacity: 1; transition-delay: .4s; }
 .tags-none[hidden] { display: none; }
+/* Steam's own excluded tags, read only: their count by the title, their names in its tip. */
+.tags-title-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.tags-steam { position: relative; font-weight: 600; white-space: nowrap; cursor: help; border-radius: 3px; }
+.tags-steam[hidden] { display: none; }
+.tags-steam:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tags-steam-tip { right: 0; top: calc(100% + 4px); width: max-content; max-width: 260px; white-space: normal; text-align: left; }
+.tags-steam-tip b { display: block; margin-bottom: 2px; }
+.tags-steam-names { display: block; white-space: pre-line; font-weight: 400; }
+.tags-steam:is(:hover, :focus) .tags-steam-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
 @media (prefers-reduced-motion: reduce) {
     #tab-tags .tag-body, .tags-shot, .tags-top, .tags-find, .tags-picked, .tags-depth-opt :is(.tag-body, circle, text) { transition: none; }
     .tags-suggest { animation: none; }
@@ -1760,14 +1793,18 @@ select option { background: var(--menu); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .list-dot-in { animation-name: ilap-dot-fade; } }
 .list-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .list-state { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; padding-right: 4px; }
-.list-state.is-done { color: #7bd96b; }
 /* A list in the queue, not run yet: a ✓ in the + button's place and colour,
    so the row keeps its layout in every language. A new one draws itself in
-   (ListPanes _render, `fresh`); reduced motion fades it in. */
-.list-state.is-queued {
+   (ListPanes _render, `fresh`); reduced motion fades it in. A list run to
+   its end: the same ✓ in green, "Ignored" in its tip to the left. */
+.list-state:is(.is-queued, .is-done) {
     flex-shrink: 0; width: 26px; height: 24px; padding: 0;
     display: inline-flex; align-items: center; justify-content: center; color: var(--accent);
 }
+.list-state.is-done { position: relative; color: #7bd96b; border-radius: 6px; }
+.list-state.is-done:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.list-done-tip { right: 100%; top: 50%; translate: 0 -50%; margin-right: 2px; white-space: nowrap; }
+.list-state.is-done:is(:hover, :focus) .list-done-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
 .list-state.is-queued svg path { stroke-dasharray: 1; }
 .list-state.is-queued.fresh svg path { animation: ilap-check-draw .3s ease-out both; }
 @keyframes ilap-check-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
@@ -1857,8 +1894,9 @@ select option { background: var(--menu); color: #fff; }
     bottom: 100%; left: 0; margin-bottom: 4px;
     width: max-content; max-width: 220px;
 }
-.queue-job-filter:hover .queue-filter-tip,
-.queue-job-glyph.has-tip:hover .queue-filter-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
+.queue-job-filter:is(:hover, :focus) .queue-filter-tip,
+.queue-job-glyph.has-tip:is(:hover, :focus) .queue-filter-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
+:is(.queue-job-filter, .queue-job-glyph.has-tip):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* The special auto-filling gesture jobs (Manual ignores / un-ignores): their
    name in the green of a running job marks them apart from curator/undo jobs. */
 .queue-job.mi .queue-job-name, .queue-job.mi .queue-name-full { color: var(--ok); }
@@ -1929,7 +1967,8 @@ select option { background: var(--menu); color: #fff; }
     bottom: 100%; right: -40px; margin-bottom: 6px;
     width: max-content; max-width: 220px;
 }
-.queue-job-skip:hover .queue-skip-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
+.queue-job-skip:is(:hover, :focus) .queue-skip-tip { visibility: visible; opacity: 1; transition-delay: .4s; }
+.queue-job-skip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
 /* A pending job's clock, in the ⚠ slot. */
 .queue-job-wait { color: #fff; }
 .queue-job-wait b { font-weight: 800; }

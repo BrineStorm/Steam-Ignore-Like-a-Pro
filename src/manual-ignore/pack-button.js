@@ -102,6 +102,7 @@
         function build() {
             const wrap = document.createElement('span');
             wrap.className = 'ilap-curator-ctl ilap-pack-ctl';
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             wrap.innerHTML = menuKit.buttonHtml(BTN_ID, ICON_URL, t(addKey));
             // Shown with the queue's state, once the first sync has it.
             wrap.style.visibility = 'hidden';
@@ -233,7 +234,8 @@
                 dlcTable: () => window.ILAP.Dlc.load(),
                 fetchDlcs: async (game) => {
                     await window.ILAP.IgnoreGate.paceRead();
-                    return net.fetchAppDlcs(game);
+                    return net.fetchAppDlcs(game,
+                        { onRateLimited: (ms) => window.ILAP.IgnoreGate.reportRateLimited(ms) });
                 },
                 fetchBundle: (ref) => MI.fetchBundle(ref),
             }),

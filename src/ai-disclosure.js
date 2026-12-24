@@ -104,7 +104,7 @@
         + 'utilizes versions welcome you your').split(' '));
     var LANGS = /^(arabic|bashkir|brazilian|bulgarian|cantonese|chinese|czech|danish|dutch|finnish|french|german|greek|hindi|hungarian|indonesian|italian|japanese|korean|latin|america|mandarin|norwegian|polish|portuguese|romanian|russian|simplified|spanish|swedish|tatar|thai|traditional|turkish|ukrainian|vietnamese|non-\w+)$/;
     // The game's own text written with AI, next to its translation.
-    var WRITING = /\b(texts?|copy|descriptions?|store page)\b[^.]*?\b(and|including)\s+(its\s+|their\s+|the\s+|all\s+)?(translat|locali)|\btranslations and (the |its |some )?(store page |in-game )?(texts?|descriptions?)\b|\b(wr[io]te|written|writing|draft\w*)\b/i;
+    var WRITING = /\b(texts?|copy|descriptions?|store page)\b[^.]*?\b(and|including)\s+(its\s+|their\s+|the\s+|all\s+)?(translat|locali)|\btranslations and (the |its |some )?(store page |in-game )?(texts?|descriptions?)\b|\b(wr[io]te|written|writing|draft\w*)\b|\b(translation|locali[sz]ation) and (for )?ui\b/i;
     // A sentence about the people's own work ("All art is drawn by our team").
     var HUMAN = /\b(we|our|us|i|my|team|developers?|author|artists?|human\w*|hand[- ]?\w*|manual\w*|written by|drawn|licensed|captured)\b/i;
 
@@ -124,8 +124,15 @@
 
     function words(s) { return s.toLowerCase().match(/[a-z][a-z'-]*/g) || []; }
 
+    // The rules read this much of a text. Some of them take time with the square
+    // of a long sentence's length, and a page's text is the developer's. The
+    // longest disclosure seen is under 5,000 characters.
+    var MAX_TEXT = 8000;
+    var capped = function (text) { return String(text || '').slice(0, MAX_TEXT); };
+
     function translationOnly(text, name) {
-        if (!TR.test(text || '')) return false;
+        text = capped(text);
+        if (!TR.test(text)) return false;
         var own = new Set(words(String(name || '')));   // the game's name may come up
         return sentences(text).every(function (s) {
             if (NEG.test(s)) {
@@ -178,9 +185,13 @@
     // "Live-generated AI content: None", a label with its own denial.
     var LIVENONE = /\blive[- ]?(generat\w*)?( ai)?[^.:\n]{0,30}[:：]\s*(none|not?|nothing|there is nothing)\b[^.\n]*/ig;
 
+    // "[Live-Generated AI Content]", "**Real-time AI Generation**": a heading, which
+    // says nothing by itself.
+    var LIVELABEL = /^[^a-z]*(live|real[- ]?time)([- ]generat\w*)?( (generative )?(ai|content|generat\w*|usage|use))+[^a-z]*$/i;
+
     function liveAI(text) {
-        return sentences(String(text || '').replace(LIVENONE, ' ')).some(function (s) {
-            if (NOTLIVE.test(s)) return false;
+        return sentences(capped(text).replace(LIVENONE, ' ')).some(function (s) {
+            if (NOTLIVE.test(s) || LIVELABEL.test(s)) return false;
             if (!/\btranslat/i.test(s) && CHAT.test(s)) {
                 if (!MAKING.test(s)) return true;
                 // "AI is used to converse with the NPCs, the images were made with AI".

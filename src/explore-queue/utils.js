@@ -177,7 +177,8 @@
         };
 
         static decide(reviewState, mode) {
-            const strategy = this.strategies[mode] || this.strategies['bad'];
+            const strategy = Object.prototype.hasOwnProperty.call(this.strategies, mode)
+                ? this.strategies[mode] : this.strategies['bad'];
             return strategy(reviewState);
         }
     }

@@ -15,12 +15,9 @@
     // (`.ilap-push`, src/widget/main.js) is the same call: it looks like this
     // card but lives inside the widget's shadow root and is click-dismissable.
     //
-    // Two entry points, because the safe one has to be the one you reach for by
-    // default. showToast(TEXT) escapes for you and is what every plain-string
-    // caller wants; showToastHtml(HTML) renders markup and is for the single
-    // caller that needs it (the curator toast bolds the filter name). The split
-    // exists so this sink's safety stops depending on three separate modules all
-    // remembering to escape before they call in.
+    // showToast(content) takes a string, or a list of strings and nodes (the
+    // curator card bolds the filter name with a <b> of its own), and puts them
+    // in as nodes: no caller has markup to escape.
 
     const STYLE_ID = 'ilap-toast-style';
     const ICON_URL = chrome.runtime.getURL('assets/icons/icon48.png');
@@ -169,14 +166,24 @@
     // QUEUED_MS and while the pointer is on it, a dashed line runs round it,
     // and a click on it opens the queue where it can. `opts.queued.from`: the
     // element whose copy flies into the card's icon (flyInto).
-    function showToastHtml(html, duration, opts) {
+    function showToast(content, duration, opts) {
         ensureStyle();
         const queued = opts && opts.queued;
         const how = queued ? canOpenQueue() : '';
         const toast = document.createElement('div');
         toast.className = 'ilap-toast' + (opts && opts.blink ? ' blink' : '') + (queued ? ' queued' : '');
-        const hint = how ? `<small class="ilap-toast-hint">${window.ILAP.Sanitizer.escapeHTML(window.ILAP.t('toast_open_queue'))}</small>` : '';
-        toast.innerHTML = `<img src="${ICON_URL}" alt=""><span>${html}${hint}</span>`;
+        const logo = document.createElement('img');
+        logo.src = ICON_URL;
+        logo.alt = '';
+        const body = document.createElement('span');
+        body.append(...[].concat(content));
+        if (how) {
+            const hint = document.createElement('small');
+            hint.className = 'ilap-toast-hint';
+            hint.textContent = window.ILAP.t('toast_open_queue');
+            body.append(hint);
+        }
+        toast.append(logo, body);
         // The Classic queue's card (explore-queue/ui.js) has the same corner,
         // and its Run button stays reachable: this one stands above it.
         const card = document.getElementById('ilap-toast');
@@ -232,14 +239,8 @@
         return hide;
     }
 
-    // The default: a plain string, escaped here so no caller has to remember.
-    function showToast(text, duration, opts) {
-        return showToastHtml(window.ILAP.Sanitizer.escapeHTML(text), duration, opts);
-    }
-
     window.ILAP = window.ILAP || {};
     window.ILAP.showToast = showToast;
-    window.ILAP.showToastHtml = showToastHtml;
     window.ILAP.marchingAnts = marchingAnts;
 
 })();

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Five profile migrations, in the service worker on Chromium and the background
+// Six profile migrations, in the service worker on Chromium and the background
 // script on Firefox (the `--test` build replaces it with an empty worker):
 //
 //  1. the default `ilap_surface_mode` on install and update — a fresh install
@@ -11,7 +11,9 @@
 //  3. reaping the service worker's sessionid cache where no worker exists;
 //  4. the news dots' seen marks (src/news.js): all seen on install, armed on
 //     an update;
-//  5. on update, the removed-disclosure box back on where it is not shown.
+//  5. on update, the removed-disclosure box back on where it is not shown;
+//  6. the install time as the holiday greeting's seen mark (ui/snow.js), so a
+//     holiday under way at install is not greeted.
 (function () {
     'use strict';
     const News = window.ILAP.News;
@@ -28,6 +30,8 @@
             chrome.storage.local.set({ ilap_surface_mode: 'widget', ilap_intro_glow: true });
             // Nothing is news to a new user.
             chrome.storage.local.set({ [News.KEY]: News.allSeen() });
+            // No holiday greeting for a holiday already under way (ui/snow.js).
+            chrome.storage.local.set({ ilap_holiday_seen: Date.now() });
         } else if (details.reason === 'update') {
             // A missing key: a build that only had the popup, so keep it. A value
             // present is the user's. ilap_update_glow is a one-shot highlight for
@@ -48,7 +52,9 @@
             });
             // The AI tab shows the removed-disclosure box at High (3) and Max
             // only, so a `true` (box cleared) left under them by an older build
-            // would count unseen. At the two it is in sight and stays.
+            // would count unseen. At the two it is in sight and stays. The keys
+            // and the level are spelled out: Firefox's background loads no
+            // settings-schema.js.
             chrome.storage.local.get(['ilap_ai_level', 'ilap_ai_keep_removed'], (d) => {
                 if (chrome.runtime.lastError) return;
                 if (d.ilap_ai_keep_removed === true && !(d.ilap_ai_level >= 3)) {

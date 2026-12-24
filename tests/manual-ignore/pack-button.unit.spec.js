@@ -84,4 +84,13 @@ test.describe('SteamNet.fetchAppDlcs (unit)', () => {
         expect(await load(answer({}, false)).SteamNet.fetchAppDlcs('10')).toBeNull();
         expect(await load().SteamNet.fetchAppDlcs('10')).toBeNull();
     });
+
+    test('a 429 is told to the caller, with Steam\'s wait', async () => {
+        const told = [];
+        const net = load(async () => ({ ok: false, status: 429, headers: { get: () => '7' } })).SteamNet;
+        expect(await net.fetchAppDlcs('10', { onRateLimited: async (ms) => { told.push(ms); } })).toBeNull();
+        expect(await net.fetchAppName('10', { onRateLimited: async (ms) => { told.push(ms); } })).toBeNull();
+        expect(await net.checkAppUnavailable('10', { onRateLimited: async (ms) => { told.push(ms); } })).toBeNull();
+        expect(told).toEqual([7000, 7000, 7000]);
+    });
 });

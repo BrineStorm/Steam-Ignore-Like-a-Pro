@@ -35,6 +35,7 @@
     //   t(key, params)  → the panel's words for the tooltips and the buttons
     //   lang()          → the panel's language, for the flag's casing
     //   reduceMotion()  → true when the note comes and goes with no motion
+    // Settings.AI_LEVELS.LOW, as in ai-browse.js: the unit suite loads no Settings.
     const LOW = 1;
     const SHOW_MS = 260;
     // The icon's stand-in in a tooltip's words (FloatTip in ui.js).

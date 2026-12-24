@@ -87,7 +87,7 @@
                     // way (src/preset-run.js): "Every VR game +12 / −3".
                     tail: (job) => (job.removals > 0
                         ? `+${Math.max((job.total || 0) - job.removals, 0)} / −${job.removals}` : ''),
-                    glyph: () => `<span class="queue-job-glyph has-tip">${ICON_LIST}<span class="queue-filter-tip" role="tooltip">${esc(t('presets_title'))}</span></span>`,
+                    glyph: () => `<span class="queue-job-glyph has-tip" tabindex="0">${ICON_LIST}<span class="queue-filter-tip" role="tooltip">${esc(t('presets_title'))}</span></span>`,
                 },
                 // A page button's pick names its row, "All DLC (Civilization VII)",
                 // the game's name cut short there and whole in the tip.
@@ -178,7 +178,8 @@
             const name = esc(view.name ? view.name(job) : job.curatorName || job.curatorId || '');
             const fullName = view.fullName ? esc(view.fullName(job)) : name;
             const tail = view.tail ? esc(view.tail(job)) : '';
-            const total = job.total || 0;
+            // A number, as it goes into the row's HTML.
+            const total = Number(job.total) || 0;
             const done = Math.min(cursor, total || cursor);
             const status = esc(t(STATUS_LABELS[effStatus] || 'queue_status_pending'));
             const statusColor = STATUS_COLORS[effStatus] || STATUS_COLORS.pending;
@@ -194,7 +195,7 @@
             const delTitle = locked ? esc(t('queue_max_locked')) : removeTitle;
 
             const cancelTitle = esc(t('notice_cancel'));
-            // Each button names its job too: four strips read four times 'Pause' (Section 508).
+            // Each button names its job too: four strips read four times 'Pause' (accessibility).
             const named = (title) => (name ? title + ': ' + name : title);
             // Asking: ✓ (remove) where Pause/Play was, ✕ (keep) where Remove was.
             const actions = asking ? `
@@ -216,9 +217,9 @@
             if (skipped.owned > 0) skipLines.push(esc(t('queue_skipped_owned', { n: skipped.owned })));
             const waitLines = [esc(t('queue_pending_tip'))].concat(skipLines).join('<br>');
             const skipBadge = effStatus === 'pending'
-                ? `<span class="queue-job-skip queue-job-wait">${ICON_CLOCK}<span class="queue-skip-tip" role="tooltip"><b>${status}</b><br>${waitLines}</span></span>`
+                ? `<span class="queue-job-skip queue-job-wait" tabindex="0">${ICON_CLOCK}<span class="queue-skip-tip" role="tooltip"><b>${status}</b><br>${waitLines}</span></span>`
                 : skipLines.length
-                ? `<span class="queue-job-skip">${ICON_WARN}<span class="queue-skip-tip" role="tooltip">${skipLines.join('<br>')}</span></span>`
+                ? `<span class="queue-job-skip" tabindex="0">${ICON_WARN}<span class="queue-skip-tip" role="tooltip">${skipLines.join('<br>')}</span></span>`
                 : '';
             const glyph = view.glyph ? view.glyph(job) : '';
             const nameText = tail ? `<span class="queue-job-label">${name}</span><span class="queue-job-tail"> ${tail}</span>` : name;
@@ -235,7 +236,7 @@
         // A curator's job in front of its name: the square names the filter on hover
         // and opens the curator on a double click (_openCurator).
         _filterSquare(job) {
-            return `<span class="queue-job-filter" data-curator-id="${esc(job.curatorId || '')}" style="${this.filters.fillStyle(job.filter)}"><span class="queue-filter-tip" role="tooltip">${esc(t(this.filters.labelKey(job.filter)))}</span></span>`;
+            return `<span class="queue-job-filter" tabindex="0" role="img" aria-label="${esc(t(this.filters.labelKey(job.filter)))}" data-curator-id="${esc(job.curatorId || '')}" style="${this.filters.fillStyle(job.filter)}"><span class="queue-filter-tip" role="tooltip">${esc(t(this.filters.labelKey(job.filter)))}</span></span>`;
         }
 
         // A job's row: one slim strip per job, all on one line,

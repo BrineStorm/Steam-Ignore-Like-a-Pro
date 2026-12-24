@@ -131,7 +131,7 @@
                 if (stops !== this._stops) return;
 
                 this.nav.setActiveAppid(appid);
-                this._executeLogic(appid);
+                this._runLogic(appid);
             } else {
                 this._showStartPrompt();
             }
@@ -235,10 +235,15 @@
                 const currentAppid = this.context.getAppID();
                 this.nav.setIntent('ACTIVE', currentAppid, run);
                 this.ui.clearStartPrompt();
-                this._executeLogic(currentAppid);
+                this._runLogic(currentAppid);
             } finally {
                 this._startingRun = false;
             }
+        }
+
+        // Not awaited by its callers, so a throw ends here.
+        _runLogic(appid) {
+            this._executeLogic(appid).catch((e) => console.warn('[ILAP] EQ pass failed:', e));
         }
 
         async _executeLogic(appid) {

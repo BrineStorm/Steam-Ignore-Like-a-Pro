@@ -57,15 +57,25 @@
         if (Number.isInteger(n) && n > 0 && tagName && !index.has(n)) extra.set(n, String(tagName));
     }
 
-    // Up to `limit` tags whose name in `lang` or in English has `query` in it,
-    // the ones that start with it first, then by name.
+    // A query of 3 letters or more is looked for inside names. A shorter one
+    // matches a whole name only (2D, VR, 4X), as a letter or two is inside
+    // too many names to help. Chinese, Japanese and Korean write a word in a
+    // character or two, so there any query is looked for inside names.
+    const CJK = /[\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
+    const inside = (query) => fold(query).length >= 3 || CJK.test(query);
+
+    // Up to `limit` tags whose name in `lang` or in English has `query` in it
+    // (or is `query`, for a short one), the ones that start with it first,
+    // then by name.
     function search(query, lang, limit) {
         const q = fold(query);
         if (!q) return [];
+        const part = inside(query);
+        const find = (s) => (part ? fold(s).indexOf(q) : (fold(s) === q ? 0 : -1));
         const hits = [];
         ids.forEach((id, i) => {
             const own = (names[lang] && names[lang][i]) || names.en[i];
-            const at = [fold(own).indexOf(q), fold(names.en[i]).indexOf(q)].filter(x => x >= 0);
+            const at = [find(own), find(names.en[i])].filter(x => x >= 0);
             if (at.length) hits.push({ id, own, rank: Math.min(...at) === 0 ? 0 : 1 });
         });
         hits.sort((x, y) => x.rank - y.rank || x.own.localeCompare(y.own, lang));
@@ -74,7 +84,7 @@
 
     window.ILAP = window.ILAP || {};
     window.ILAP.TagCatalog = Object.freeze({
-        load, setData, name, remember, search,
+        load, setData, name, remember, search, inside,
         has: (id) => index.has(Number(id)),
     });
 })();

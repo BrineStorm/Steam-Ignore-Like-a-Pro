@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { bucketOf, revOf, textHash, lastRows, removedAi, buildPresets, buildDlc, foldersOf } = require('../../scripts/build-presets.js');
+const { bucketOf, revOf, textHash, lastRows, removedAi, buildPresets, buildDlc, foldersOf, listDeltas } = require('../../scripts/build-presets.js');
 
 // scripts/build-presets.js turns the store-page scan into data/presets.json.
 // Node unit — no browser. The scan reads each page in English, so the dates
@@ -307,5 +307,27 @@ test.describe('Built-in lists — data build (unit)', () => {
             bad: { lists: ['bad', 'lesser'], n: 4 },
             eula: { lists: ['eularetro', 'eula'], n: 2 },
         });
+    });
+    test('a list that lost more than 2% of its games (10 at least) is over the limit, the AI years count as one', () => {
+        const range = (from, n) => Array.from({ length: n }, (_, i) => from + i);
+        const rev = { ai_2025: 'a', ai_2026: 'b', vr: 'c', bad: 'd' };
+        const prev = { ai: { 2025: range(1, 500), 2026: range(501, 500) }, vr: range(2001, 1000), bad: range(3001, 12), rev };
+        const next = {
+            ai: { 2025: range(1, 300), 2026: range(301, 690) },   // 200 moved a year, 10 lost
+            vr: range(2001, 979).concat(range(9001, 400)),          // 21 lost of 1000, 400 gained
+            bad: [], rev,                                           // 12 lost, past the floor
+        };
+        const by = Object.fromEntries(listDeltas(prev, next).map(d => [d.key, d]));
+        expect(by.ai).toEqual({ key: 'ai', was: 1000, lost: 10, gained: 0, over: false });
+        expect(by.vr).toEqual({ key: 'vr', was: 1000, lost: 21, gained: 400, over: true });
+        expect(by.bad).toEqual({ key: 'bad', was: 12, lost: 12, gained: 0, over: true });
+    });
+
+    test('a small loss stays under the floor, and a list new in the build has nothing to lose', () => {
+        const prev = { ai: {}, bad: [1, 2, 3, 4, 5], rev: { bad: 'a' } };
+        const next = { ai: {}, bad: [], lesser: [7, 8], rev: { bad: 'a', lesser: 'b' } };
+        const by = Object.fromEntries(listDeltas(prev, next).map(d => [d.key, d]));
+        expect(by.bad.over).toBe(false);
+        expect(by.lesser).toEqual({ key: 'lesser', was: 0, lost: 0, gained: 2, over: false });
     });
 });

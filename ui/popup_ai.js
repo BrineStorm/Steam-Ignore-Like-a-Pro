@@ -251,6 +251,7 @@
         // A box ticked or cleared. One moved while a level waits for its tick
         // goes with that level.
         setTick(kind, on) {
+            if (!Object.prototype.hasOwnProperty.call(KEEP_KEY, kind)) return;
             const kept = tickOf(kind, on);
             if (this._draft) this._draft.keep[kind] = kept;
             else save({ [KEEP_KEY[kind]]: kept });
@@ -473,6 +474,7 @@
                     const at = line.indexOf(high);
                     return at < 0 ? esc(line) : esc(line.slice(0, at)) + `<span class="ai-max-high">${esc(high)}</span>` + esc(line.slice(at + high.length));
                 };
+                // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
                 const build = () => { this.pane.innerHTML = `<div class="list-title">${esc(t('ai_tab_title'))}</div>${this.lvl.html()}`
                     // HIGH's shot and boxes, and MAX's line in their place
                     // (one grid cell, so the pane keeps its height).

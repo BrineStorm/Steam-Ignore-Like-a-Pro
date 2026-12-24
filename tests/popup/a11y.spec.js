@@ -6,7 +6,7 @@ const {
     popupUrl,
 } = require('../_extension.js');
 
-// Section 508 (WCAG 2.0 AA) on the toolbar popup: the document's language and
+// Accessibility (WCAG 2.0 AA) on the toolbar popup: the document's language and
 // title, a name for every control, text contrast, a visible keyboard focus and
 // keyboard reach for everything a mouse can do. Our own checks, no axe: the
 // only dev dependency is Playwright. The widget mounts the same markup, so
@@ -111,7 +111,7 @@ test.afterEach(async ({ context }) => {
     await clearExtensionStorage(context);
 });
 
-test.describe('Popup — Section 508', () => {
+test.describe('Popup — accessibility', () => {
 
     test('the page has a title, and its language follows the interface language', async ({ page, context }) => {
         await openPopup(page, context);

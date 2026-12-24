@@ -156,7 +156,7 @@
 
         // The panel under the dim, all but its header, out of reach while the
         // queue is over it in the toolbar popup: Tab went on into it, its focus
-        // drawn under the dim (Section 508). Beside the widget's panel nothing is dimmed.
+        // drawn under the dim (accessibility). Beside the widget's panel nothing is dimmed.
         _dimInert(on) {
             const root = this.shell && this.shell.querySelector('#popup-root');
             if (!root || this.beside) return;
@@ -510,6 +510,7 @@
         // the same way, by its class, so it fades in only once.
         _patchList(html) {
             const tmp = document.createElement('div');
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             tmp.innerHTML = html;
             const key = (r) => r.dataset.jobId || r.className;
             const old = new Map(Array.from(this.list.children).map(r => [key(r), r]));
@@ -568,6 +569,7 @@
             let step = Promise.resolve();
             if (finished) {
                 rows.forEach((r) => {
+                    // eslint-disable-next-line no-unsanitized/method -- a constant SVG of ours
                     r.insertAdjacentHTML('beforeend', `<span class="queue-done-check">${window.ILAP_Icons.CHECK}</span>`);
                     r.classList.add('is-done');
                 });
@@ -600,6 +602,7 @@
                 const was = this.list.querySelector('.queue-empty-hint');
                 const min = keep ? keep + 'px' : (was ? was.style.minHeight : '');
                 const text = esc(t('queue_empty_hint', { icon: '\u0001' }));
+                // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
                 this.list.innerHTML = `<div class="queue-empty-hint">${text.replace('\u0001',
                     `<span class="queue-empty-icon">${ICON_PRESETS}</span>`)}</div>`;
                 if (min) this.list.firstElementChild.style.minHeight = min;

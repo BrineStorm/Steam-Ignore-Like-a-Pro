@@ -84,9 +84,9 @@ const wrappedHintLabels = (page) => page.evaluate(() =>
         .filter(l => l.querySelector('.hint-label').offsetHeight > l.querySelector('.kbd-key').offsetHeight)
         .map(l => l.querySelector('.hint-label').textContent));
 
-// The five tags whose names, in the panel language `code`, are the widest in
+// The `n` tags whose names, in the panel language `code`, are the widest in
 // a chip's font, widest first (TagCatalog's names, sr reading English).
-const widestTags = (page, code) => page.evaluate(({ ids, code }) => {
+const widestTags = (page, code, n) => page.evaluate(({ ids, code, n }) => {
     const list = document.querySelector('#tags-tab-pane .tags-picked');
     const chip = document.createElement('li');
     chip.className = 'tags-chip';
@@ -99,8 +99,8 @@ const widestTags = (page, code) => page.evaluate(({ ids, code }) => {
         return { id, name: name.textContent, w: name.getBoundingClientRect().width };
     });
     chip.remove();
-    return all.sort((a, b) => b.w - a.w).slice(0, 5);
-}, { ids: TAG_IDS, code });
+    return all.sort((a, b) => b.w - a.w).slice(0, n);
+}, { ids: TAG_IDS, code, n });
 
 // Every box of the panel that scrolls right now: the page itself, or an
 // element that may scroll (overflow auto or scroll) and has more content than
@@ -297,12 +297,13 @@ test.describe('Popup — toolbar window height budget', () => {
         }
     });
 
-    test('the Tags tab with no tag and with its five widest tags fits the 600px window at every level in every locale, and nothing scrolls', async ({ page, context }) => {
+    test('the Tags tab with no tag and with its five widest tags and Steam\'s ten next widest fits the 600px window at every level in every locale, and nothing scrolls', async ({ page, context }) => {
         // Five tags at most, and a chip takes half a row at most (popup.css
         // .tags-chip), so five take three rows. Each locale's five widest names,
         // measured in the chip's own font, are the most room the chips can take.
+        // Steam lets an account exclude ten tags, listed under the chips.
         test.setTimeout(240 * 1000);   // every language, four levels each
-        await setExtensionStorage(context, { ilap_tag_level: 1, ilap_tag_ids: [] });
+        await setExtensionStorage(context, { ilap_tag_level: 1, ilap_tag_ids: [], ilap_tag_excluded: [] });
         await openPopup(page, context);
         const locales = await shippedLocales(page);
         expect(await page.evaluate(() => window.ILAP.Settings.MAX_TAGS)).toBe(5);
@@ -314,20 +315,32 @@ test.describe('Popup — toolbar window height budget', () => {
             await setExtensionStorage(context, { ilap_lang: code, ilap_tag_level: 1, ilap_tag_ids: [] });
             await expect(page.locator('html')).toHaveAttribute('lang', code);
             await expect(chipsIn).toHaveCount(0);
-            const widest = await widestTags(page, code);
+            const fifteen = await widestTags(page, code, 15);
+            const widest = fifteen.slice(0, 5);
             let most = 0;
-            for (const ids of [[], widest.map(w => w.id)]) {
-                await setExtensionStorage(context, { ilap_tag_ids: ids });
+            for (const [ids, steam] of [[[], []], [widest.map(w => w.id), fifteen.slice(5).map(w => w.id)]]) {
+                await setExtensionStorage(context, { ilap_tag_ids: ids, ilap_tag_excluded: steam });
                 await expect(chipsIn).toHaveCount(ids.length);
+                await expect(page.locator('#tags-tab-pane .tags-steam')).toBeVisible({ visible: steam.length > 0 });
                 for (const level of [0, 1, 2, 3]) {
                     await setExtensionStorage(context, { ilap_tag_level: level });
                     await expect(page.locator('#tab-tags')).toHaveAttribute('data-level', String(level));
                     await settled(page);
                     const h = await panelHeight(page);
                     most = Math.max(most, h);
-                    const where = `${code}, level ${level}, ${ids.length} tags`;
+                    const where = `${code}, level ${level}, ${ids.length} tags, ${steam.length} on Steam`;
                     expect(h, `the Tags tab must fit the ${POPUP_MAX_H}px popup window (${where})`).toBeLessThanOrEqual(POPUP_MAX_H);
                     expect(await scrollBoxes(page), `nothing scrolls (${where})`).toEqual([]);
+                }
+                if (steam.length) {
+                    // Their names in the count's tip, which stays in the window.
+                    await page.locator('#tags-tab-pane .tags-steam').focus();
+                    const tip = page.locator('#tags-tab-pane .tags-steam-tip');
+                    await expect(tip).toBeVisible();
+                    const box = await tip.boundingBox();
+                    expect(box.y + box.height, `the Steam tags' tip stays in the window (${code})`).toBeLessThanOrEqual(POPUP_MAX_H);
+                    expect(box.x, `the Steam tags' tip stays in the window (${code})`).toBeGreaterThanOrEqual(0);
+                    await page.evaluate(() => document.activeElement.blur());
                 }
             }
             const chips = await page.evaluate(() => {
@@ -342,7 +355,7 @@ test.describe('Popup — toolbar window height budget', () => {
             expect(chips.out, `every chip stays in its row (${code})`).toBe(0);
             tall.push(`${code}=${most}`);
         }
-        console.log('[height] Tags tab with its five widest tags per locale: ' + tall.join(' '));
+        console.log('[height] Tags tab with its five widest tags and ten on Steam per locale: ' + tall.join(' '));
     });
 
     test('the Tags suggestions open over the panel, upward, and leave its height alone', async ({ page, context }) => {
@@ -353,7 +366,7 @@ test.describe('Popup — toolbar window height budget', () => {
         await expect(search).toBeVisible();
         await settled(page);
         const before = await panelHeight(page);
-        await search.fill('a');   // the longest list there is
+        await search.fill('ing');   // a full list, the longest there is
         const list = page.locator('#tags-suggest');
         await expect(list).toBeVisible();
         await list.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));

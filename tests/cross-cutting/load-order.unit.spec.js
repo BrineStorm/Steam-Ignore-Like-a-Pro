@@ -50,7 +50,7 @@ const PROVIDERS = [
     [/ILAP\.Creators\b/, 'src/creators.js'],
     [/ILAP\.Surface\b/, 'src/surface.js'],
     [/ILAP\.(t|i18n)\b/, 'src/i18n.js'],
-    [/ILAP\.(showToast|showToastHtml|marchingAnts)\b/, 'src/toast.js'],
+    [/ILAP\.(showToast|marchingAnts)\b/, 'src/toast.js'],
     [/ILAP\.SaleReward\b/, 'src/queue-common/sale-reward.js'],
     [/ILAP\.AutomationNotice\b/, 'src/queue-common/automation-notice.js'],
     [/Curator\.Lease\b/, 'src/curator/lease.js'],
@@ -82,7 +82,7 @@ const PROVIDERS = [
     [/Discovery\.Registry\b/, 'src/discovery-queue/registry.js'],
     [/Discovery\.UI\b/, 'src/discovery-queue/ui.js'],
     [/ILAP_Icons\b/, 'ui/icons.js'],
-    [/ILAP_PopupMarkup\b/, 'ui/popup_markup.js'],
+    [/ILAP_Popup(Markup|Body)\b/, 'ui/popup_markup.js'],
     [/ILAP_Presets\b/, 'ui/popup_presets.js'],
     [/ILAP_AiTab\b/, 'ui/popup_ai.js'],
     [/ILAP_AiLevel\b/, 'ui/popup_ai.js'],
@@ -115,6 +115,9 @@ const LAZY_READS = [
     // readUserdata tells the gate of a 429 from inside the read, once every
     // content script has loaded. The gate reads utils.js lazily too (above).
     ['src/utils.js', 'src/gate.js'],
+    // The appdetails name read tells the gate of a 429 when the answer comes,
+    // long after every content script has loaded.
+    ['src/game-name.js', 'src/gate.js'],
 ];
 const isLazy = (file, provider) => LAZY_READS.some(([f, p]) => f === file && p === provider);
 

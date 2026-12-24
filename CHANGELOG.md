@@ -7,6 +7,17 @@ which are the only place the version number lives.
 No release dates here on purpose. The store listings show them, and a date in a
 tracked file is one more thing that can quietly stop being true.
 
+## 1.4.4
+
+- 🎄 **New Year greetings for everyone!** The panel greets you at New Year and turns on the snow.
+- **Your excluded Steam tags in the Tags tab.** The tab shows how many tags you excluded in your
+  Steam store preferences, with their names on hover.
+- A tag search of one or two letters, such as 2D or VR, shows only the exact tag.
+- Undo un-ignores only the DLCs that were ignored along with their game.
+- Fixed the Classic Discovery Queue helper ignoring games you had un-ignored by hand.
+- Updated the built-in lists.
+- Minor bug fixes, UI/UX improvements and security improvements.
+
 ## 1.4.3
 
 - **The sale reward check is back.** During a Steam sale with Discovery Queue rewards, the

@@ -67,6 +67,7 @@
             document.body.appendChild(menu);
 
             const render = (queued, types, undoneAgoMs) => {
+                // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
                 menu.innerHTML = rowsHtml(queued, types, undoneAgoMs);
             };
             render(new Set(), new Set(), 0);
@@ -161,7 +162,7 @@
                 menu.classList.remove('open', 'closing');
                 btn.setAttribute('aria-expanded', 'false');
             };
-            // The keyboard's way through the menu (Section 508): the rows that take
+            // The keyboard's way through the menu (accessibility): the rows that take
             // a pick and the crosses, in order. It sits on <body>, away from the
             // button, so Tab never reaches it: the button opens it onto its first item.
             const items = () => [...menu.querySelectorAll('.ilap-curator-opt:not(.active):not(.locked), .ilap-opt-del')];

@@ -162,4 +162,14 @@ test.describe('UndoService (unit)', () => {
         expect(store.lists[store.queue[0].id]).toEqual(['3', '2']);
         expect(store.queue[0].scope).toEqual({ n: 6, unit: 'h' });
     });
+
+    test('stageSince with an unknown unit or no window stages nothing', async () => {
+        const ILAP = loadModules();
+        const store = makeStore([]);
+        const svc = new ILAP.UndoService({ store, log: makeLog(ILAP, [e('1', Date.now() - 60000)]), maxJobs: 3 });
+        for (const [n, unit] of [[6, 'w'], [6, 'constructor'], [0, 'h'], [-1, 'd']]) {
+            expect(await svc.stageSince(n, unit)).toEqual({ kind: 'empty' });
+        }
+        expect(store.queue).toEqual([]);
+    });
 });

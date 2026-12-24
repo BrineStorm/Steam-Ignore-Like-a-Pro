@@ -10,7 +10,10 @@ const vm = require('vm');
 const ROOT = path.join(__dirname, '..', '..');
 const TABLE = { 10: [20, 21], 11: [22], 12: Array.from({ length: 51 }, (_, i) => 100 + i) };
 
-function load({ stored = {}, table = TABLE, followers = 'added' } = {}) {
+// The DLCs the log has following each game, as IgnoreLog.followersOf gives them.
+const LOGGED = { 10: ['20'], 11: ['22'] };
+
+function load({ stored = {}, table = TABLE, followers = 'added', logged = LOGGED } = {}) {
     const calls = { followers: [], staged: [] };
     const sandbox = {
         console: { warn: () => { calls.warned = true; } },
@@ -20,7 +23,12 @@ function load({ stored = {}, table = TABLE, followers = 'added' } = {}) {
             storage: { local: { get: (q, cb) => cb(Object.assign({}, q, stored)) } },
         },
         fetch: async () => (table ? { json: async () => table } : Promise.reject(new Error('offline'))),
-        window: { ILAP: { Curator: { Store: {
+        window: { ILAP: {
+            IgnoreLog: {
+                getLog: async () => [],
+                followersOf: (log, games) => new Map(games.filter(g => logged[g]).map(g => [g, logged[g]])),
+            },
+            Curator: { Store: {
             followerItem: (dlc, game) => dlc + '>' + game,
             enqueueFollowers: async (o) => { calls.followers.push(o); return { kind: followers }; },
             stageDlc: async (o) => { calls.staged.push(o); return { kind: 'added' }; },
@@ -60,6 +68,15 @@ test.describe('DLCs that follow their game (unit)', () => {
         expect(calls.staged.map(o => [o.undo, o.game, o.name, o.dlcs.length, o.since])).toEqual([
             [false, '12', 'C', 51, 6],
         ]);
+    });
+
+    test('a rollback takes off only the DLCs the log has following the game, with the switch off too', async () => {
+        const { Dlc, calls } = load({ stored: { ilap_dlc_follow: false } });
+        const list = JSON.parse(JSON.stringify(await Dlc.inlineLogged([10, 20, 11, 13])));
+        expect(list).toEqual(['10', '20', '11', '22>11', '13']);
+        await Dlc.unfollow('10', 'A');
+        await Dlc.unfollow('13', 'D');
+        expect(calls.followers.map(o => [o.undo, o.game, o.dlcs.join()])).toEqual([[true, '10', '20']]);
     });
 
     test('a full gesture job sends the DLCs to a job of their own', async () => {

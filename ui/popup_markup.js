@@ -213,4 +213,8 @@
       </div>
     </div>
     </div>`;
+
+    // The markup as a parsed body, whose nodes the three surfaces move in
+    // (the popup, the widget, the undo button on the ignore list page).
+    window.ILAP_PopupBody = () => new DOMParser().parseFromString(window.ILAP_PopupMarkup, 'text/html').body;
 })();

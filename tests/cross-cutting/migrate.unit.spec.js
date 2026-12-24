@@ -24,6 +24,7 @@ const vm = require('vm');
 // to it.
 
 const NEWS = 'ilap_news_seen';
+const HOLIDAY = 'ilap_holiday_seen';
 
 function loadMigrate(initial, opts) {
     const src = (f) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', f), 'utf8');
@@ -89,8 +90,9 @@ function loadMigrate(initial, opts) {
         flush, removes, data: () => data,
         // The table as the sandbox sees it, plain.
         allSeen: () => JSON.parse(JSON.stringify(sandbox.ILAP.News.allSeen())),
-        get sets() { return sets.filter(s => !(NEWS in s)); },
+        get sets() { return sets.filter(s => !(NEWS in s) && !(HOLIDAY in s)); },
         get newsSets() { return sets.filter(s => NEWS in s); },
+        get holidaySets() { return sets.filter(s => HOLIDAY in s); },
     };
 }
 
@@ -265,5 +267,20 @@ test.describe('news dots seen marks (unit)', () => {
         expect(old.newsSets).toEqual([{ [NEWS]: {} }]);
         expect(kept.newsSets).toEqual([]);
         expect(failing.newsSets).toEqual([]);
+    });
+});
+
+test.describe('holiday greeting mark (unit)', () => {
+
+    test('an install writes its time, an update writes nothing', async () => {
+        const before = Date.now();
+        const fresh = loadMigrate({});
+        fresh.fire({ reason: 'install' });
+        const old = loadMigrate({ ilap_surface_mode: 'widget' });
+        old.fire({ reason: 'update' });
+        await Promise.all([fresh.flush(), old.flush()]);
+        expect(fresh.holidaySets).toHaveLength(1);
+        expect(fresh.holidaySets[0][HOLIDAY]).toBeGreaterThanOrEqual(before);
+        expect(old.holidaySets).toEqual([]);
     });
 });

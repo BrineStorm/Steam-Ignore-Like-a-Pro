@@ -470,6 +470,11 @@ test.describe('Popup — ignore queue', () => {
         // A drawn triangle, as on the widget's cards.
         await expect(mark.locator('svg')).toBeVisible();
         await expect(mark.locator('.queue-skip-tip')).toHaveText(/12/);
+        // A Tab stop of its own, its tip shown on focus as on hover.
+        await expect(mark).toHaveAttribute('tabindex', '0');
+        await expect(mark.locator('.queue-skip-tip')).toBeHidden();
+        await mark.focus();
+        await expect(mark.locator('.queue-skip-tip')).toBeVisible();
         const markBox = await mark.boundingBox();
         const pauseBox = await page.locator('.queue-act.is-pause').boundingBox();
         expect(pauseBox.x - (markBox.x + markBox.width)).toBeLessThan(10);

@@ -485,6 +485,7 @@
             const splat = document.createElement('div');
             splat.className = 'ilap-shot ilap-shot-tomato';
             place(splat, x - d / 2, y - d / 2, d, d);
+            // eslint-disable-next-line no-unsanitized/property -- an SVG of ours built from numbers
             splat.innerHTML = splatSvg();
             // Each splat turned its own way, so a volley is no row of copies.
             const turn = `rotate(${Math.round(Math.random() * 360)}deg)`;
@@ -566,6 +567,7 @@
             const crack = document.createElement('div');
             crack.className = 'ilap-shot ilap-shot-crack';
             place(crack, 0, 0, w, h);
+            // eslint-disable-next-line no-unsanitized/property -- an SVG of ours built from numbers
             crack.innerHTML = crackSvg(cx, cy, w, h, core);
             this._add(el, crack, (node) => {
                 for (const p of node.querySelectorAll('path')) {

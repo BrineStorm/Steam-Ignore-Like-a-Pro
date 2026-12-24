@@ -52,6 +52,7 @@
         lockFilter.setAttribute('height', '0');
         lockFilter.setAttribute('aria-hidden', 'true');
         lockFilter.style.position = 'absolute';
+        // eslint-disable-next-line no-unsanitized/property -- a constant SVG filter of ours
         lockFilter.innerHTML = `
             <filter id="${LOCK_FILTER_ID}" x="-10%" y="-30%" width="120%" height="160%" color-interpolation-filters="sRGB">
                 <feMorphology in="SourceAlpha" operator="dilate" radius="2" result="thick"/>
@@ -290,6 +291,7 @@
             const safeText = Sanitizer.escapeHTML(text);
             const messageHtml = safeBold ? `${safeBold} ${safeText}` : safeText;
 
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             toast.innerHTML = `
                 <div style="font-size: 13px; line-height: 1.4;">${messageHtml}</div>
                 <div style="display: flex; justify-content: flex-end;">
@@ -445,6 +447,7 @@
             const safeBadgeLabel = Sanitizer.escapeHTML(getModeLabel(reasonMode));
 
             const builder = TOOLTIP_BUILDERS[type] || TOOLTIP_BUILDERS.DEFAULT;
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             tooltip.innerHTML = builder({ safeIconUrl, safeBadgeLabel, detail });
 
             container.appendChild(badge);

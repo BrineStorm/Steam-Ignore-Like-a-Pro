@@ -86,6 +86,39 @@ test.describe('Popup — news dots', () => {
         await expect(pane.locator('.news')).toHaveCount(0);
     });
 
+    test('a row\'s dot never adds a line to it, in any language', async ({ page, context }) => {
+        // It hangs past the line's end (popup.css .news::after): in ja and hu a
+        // label that fills its line would push the dot to a line of its own.
+        test.setTimeout(180 * 1000);
+        await setExtensionStorage(context, { [KEY]: {}, ilap_ai_level: 3 });
+        await open(page, context);
+        const codes = await page.evaluate(() => window.ILAP.i18n.getLanguages().filter(l => l.translated).map(l => l.code));
+        // Each lit row's height with its dot and without.
+        const grown = () => page.evaluate(() => [...document.querySelectorAll('.news')]
+            .filter(el => el.getClientRects().length)
+            .map((el) => {
+                const on = el.getBoundingClientRect().height;
+                el.classList.remove('news');
+                const off = el.getBoundingClientRect().height;
+                el.classList.add('news');
+                return on > off ? `${el.id || el.dataset.box}: ${off} → ${on}` : null;
+            }).filter(Boolean));
+        for (const code of codes) {
+            await setExtensionStorage(context, { ilap_lang: code, [KEY]: {} });
+            await page.reload();
+            await expect(page.locator('html')).toHaveAttribute('lang', code);
+            await page.locator('#settings-btn').click();
+            await expect(page.locator('#popup-root')).toHaveClass(/\bset-in\b/);
+            await expect(page.locator('#trail-label')).toHaveClass(/\bnews\b/);
+            expect(await grown(), `settings rows (${code})`).toEqual([]);
+            await page.locator('#settings-back').click();
+            await expect(page.locator('#popup-root')).not.toHaveClass(/\bset-on\b/);
+            await page.locator('#tab-ai').click();
+            await expect(page.locator('#ai-tab-pane .ai-check-name[data-box="removed"]').first()).toHaveClass(/\bnews\b/);
+            expect(await grown(), `AI tab rows (${code})`).toEqual([]);
+        }
+    });
+
     test('a menu seen up to an older release lights again', async ({ page, context }) => {
         await setExtensionStorage(context, { [KEY]: { gear: '1.4.0', ai: '1.4.2' } });
         await open(page, context);

@@ -141,7 +141,8 @@
                 const ok = await this.registry.tryAcquire(this.ownerId);
                 if (!ok) { this.ui.showRefused(this.registry.CAP); return; }
                 this._startHeartbeat();
-                this.automator.start();    // observer tracks running; frees on stop
+                // observer tracks running; frees on stop
+                this.automator.start().catch((e) => console.warn('[ILAP] DQ start failed:', e));
             } finally {
                 this._starting = false;
             }

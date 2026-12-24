@@ -3,7 +3,7 @@
 // (results.jsonl: one JSON row per game, written by the scraper that reads each
 // game's English store page).
 //
-//   node scripts/build-presets.js <results.jsonl> [--today YYYY-MM-DD] [--verdicts <file>] [--changes <file>] [--list <key>=<file>]... [--dlc-parents <file>]
+//   node scripts/build-presets.js <results.jsonl> [--today YYYY-MM-DD] [--verdicts <file>] [--changes <file>] [--list <key>=<file>]... [--dlc-parents <file>] [--allow-loss]
 //
 // --verdicts: the reviewed answers for aikeep,
 // one JSON row per game { appid, hash, t, l }, the last row per appid wins. A
@@ -348,6 +348,42 @@ function readRows(file) {
     return rows;
 }
 
+// A scan that read part of the store as failed ships shorter lists, and every
+// profile with ⟳ or MAX then un-ignores the missing games by itself
+// (src/preset-run.js). So the build refuses to write a list that lost more than
+// LOSS_MAX of its games (and at least LOSS_FLOOR) against the data/presets.json
+// it replaces, unless --allow-loss. Past releases lost at most 1.1%. Gains are
+// only printed, since a release legitimately grows the AI lists by a third.
+// The AI lists count as one: a game moving between years is no loss.
+var LOSS_MAX = 0.02;
+var LOSS_FLOOR = 10;
+
+function listSets(presets) {
+    var out = { ai: new Set() };
+    Object.keys(presets.ai || {}).forEach(function (b) { presets.ai[b].forEach(function (a) { out.ai.add(a); }); });
+    Object.keys(presets.rev || {}).forEach(function (k) {
+        if (!k.startsWith('ai_') && Array.isArray(presets[k])) out[k] = new Set(presets[k]);
+    });
+    return out;
+}
+
+// Per list of `prev` or `next`: { key, was, lost, gained, over }, where `over`
+// says the loss is past the limit. A list new in `next` has nothing to lose.
+function listDeltas(prev, next) {
+    var a = listSets(prev);
+    var b = listSets(next);
+    var keys = Object.keys(a).concat(Object.keys(b).filter(function (k) { return !(k in a); }));
+    return keys.map(function (k) {
+        var was = a[k] || new Set();
+        var now = b[k] || new Set();
+        var lost = 0;
+        var gained = 0;
+        was.forEach(function (x) { if (!now.has(x)) lost++; });
+        now.forEach(function (x) { if (!was.has(x)) gained++; });
+        return { key: k, was: was.size, lost: lost, gained: gained, over: lost > Math.max(LOSS_FLOOR, was.size * LOSS_MAX) };
+    });
+}
+
 // A verdicts or --list file as a Map appid → its last row, with the same
 // appid check as the scan's rows: a hand-written row is no safer.
 function readVerdicts(file) {
@@ -357,7 +393,7 @@ function readVerdicts(file) {
 function main(argv) {
     var file = argv[0];
     if (!file) {
-        console.error('Usage: node scripts/build-presets.js <results.jsonl> [--today YYYY-MM-DD] [--verdicts <file>] [--changes <file>] [--list <key>=<file>]... [--dlc-parents <file>]');
+        console.error('Usage: node scripts/build-presets.js <results.jsonl> [--today YYYY-MM-DD] [--verdicts <file>] [--changes <file>] [--list <key>=<file>]... [--dlc-parents <file>] [--allow-loss]');
         process.exit(1);
     }
     var at = argv.indexOf('--today');
@@ -383,6 +419,16 @@ function main(argv) {
     });
     var rows = readRows(file);
     var out = buildPresets(rows, today, verdicts, lists, removed);
+    if (fs.existsSync(OUT)) {
+        var deltas = listDeltas(JSON.parse(fs.readFileSync(OUT, 'utf8')), out);
+        deltas.forEach(function (d) {
+            console.log('Since the last build, ' + d.key + ': ' + d.was + ' games, -' + d.lost + ' +' + d.gained + (d.over ? '  <-- too many lost' : ''));
+        });
+        if (deltas.some(function (d) { return d.over; }) && argv.indexOf('--allow-loss') < 0) {
+            console.error('Not written: a list lost more than ' + (LOSS_MAX * 100) + '% of its games. Check the scan, or pass --allow-loss if the loss is real.');
+            process.exit(1);
+        }
+    }
     fs.mkdirSync(path.dirname(OUT), { recursive: true });
     fs.writeFileSync(OUT, JSON.stringify(out) + '\n');
     var counts = Object.keys(out.ai).map(function (k) { return k + ' ' + out.ai[k].length; });
@@ -409,4 +455,5 @@ if (require.main === module) main(process.argv.slice(2));
 module.exports = {
     bucketOf: bucketOf, revOf: revOf, textHash: textHash, lastRows: lastRows, removedAi: removedAi,
     buildPresets: buildPresets, foldersOf: foldersOf, buildDlc: buildDlc, readRows: readRows, readVerdicts: readVerdicts,
+    listDeltas: listDeltas,
 };

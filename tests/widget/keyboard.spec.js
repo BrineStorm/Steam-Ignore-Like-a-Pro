@@ -1,4 +1,4 @@
-// The widget's own buttons from the keyboard (Section 508): only what is on
+// The widget's own buttons from the keyboard (accessibility): only what is on
 // screen takes the focus (the stashed launcher and pin, or the hidden chevron,
 // are out of the Tab order), each has a name in the interface language and a
 // ring on focus, the pin shows while it has the focus, and the launcher says

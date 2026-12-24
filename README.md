@@ -30,7 +30,7 @@
 
 A browser extension that lets you ignore Steam games straight from the storefront. **Steam Ignore Like a Pro** turns ignoring into a single gesture or hotkey, available on every Steam Store page.
 
-Steam's native ignore is missing from many widgets and requires multiple clicks. Steam also lacks an "Already Played" feature outside of the game's full store page, and offers no way to automate ignoring during feed browsing. This extension allows this.
+Steam's native ignore is missing from many widgets and requires multiple clicks. Steam also lacks an "Already Played" feature outside of the game's full store page, and offers no way to automate ignoring during feed browsing. This extension adds all of that.
 
 ## What it does
 
@@ -46,7 +46,7 @@ You can freely switch any of them to hold <kbd>Ctrl</kbd>, <kbd>Shift</kbd> or <
 
 The same ignore gesture works on a bundle's capsule. Swipe over it once more to confirm, and every game and DLC in the bundle goes to the ignore queue.
 
-Ignoring a game also ignores its DLCs, and un-ignoring it brings them back. A switch in the settings turns this off.
+Ignoring a game also ignores its DLCs, and un-ignoring it brings them back. Games marked Already Played keep their DLCs. A switch in the settings turns this off.
 
 A button next to a developer's or publisher's link on a game page ignores that creator on Steam, and so does a swipe over the link. The undo menu rolls creators back as well.
 
@@ -60,7 +60,7 @@ The AI tab in the extension's panel has a slider of filter levels for AI games.
 
 - **Low** (default) - AI games get an AI flag across the store, and the flag says how the game uses AI when that is known, such as translation only or AI inside the game. An AI game's own page shows the developers' AI disclosure near the top. A game stays in the AI lists after its developer removes the disclosure, and the flag's tooltip on its page says so.
 - **Medium** - The covers of AI games are blurred too.
-- **High** - Every AI game you see on a store page goes to the ignore queue with a short animation. Pick the animation from a tomato, an emoji of your choice, a red swipe and more, or turn it off. The Classic Discovery Queue helper also ignores every game whose Steam page has an AI Generated Content Disclosure, whatever its reviews.
+- **High** - AI games you see on a store page go to the ignore queue with a short animation. Games in your library and on your wishlist are skipped. Pick the animation from a tomato, an emoji of your choice, a red swipe and more, or turn it off. The Classic Discovery Queue helper also ignores every game whose Steam page has an AI Generated Content Disclosure, whatever its reviews.
 - **Max** - High plus every built-in AI list, which goes to the ignore queue one list at a time.
 
 Two switches keep games that use AI only for translation or have AI inside the game. A third one, on by default and shown at High and Max, keeps ignoring games whose developer removed the AI disclosure. All three apply to the AI lists too. High and Max are automation, so the [FAQ](#faq) answer about Steam's rules applies to them.
@@ -79,7 +79,7 @@ The Tags tab does for the Steam tags you pick what the AI tab does for AI games.
 
 - **Quick Settings** - Customize gestures or hotkeys, configure ignore modes to suit your browsing style, and toggle specific features or the entire extension directly from the panel.
 - **Recent** - One timeline of your recent ignores and un-ignores in the extension panel, each with an icon of where it came from. Click an entry to open the game, curator or bundle. This is just the extension's own local log.
-- **Bulk Un-ignore** - The **Undo** button in the panel rolls back everything from the last N hours or days, or the last N titles, without hunting down each store page. It also reaches games the per-game gesture can't, such as ones ignored in another tab or by the queue automators, and is paced by the same rate limiter as the ignores.
+- **Bulk Un-ignore** - The **Undo** button in the panel rolls back everything from the last N hours or days, or the last N titles, without hunting down each store page. It also reaches games the per-game gesture can't, such as ones ignored in another tab or by the queue helpers, and is paced by the same rate limiter as the ignores.
 - **Localization** - The interface is available in 24 languages. Pick yours right in the panel.
 
 ### Where the panel lives
@@ -92,7 +92,7 @@ You can freely switch between the two views with the toggle in the settings, and
 ## Automation helpers
 
 > [!WARNING]
-> **Sale rewards stay yours to earn.** During a Steam sale with Discovery Queue rewards, auto-ignore in the Discovery Queue waits, and the Classic Discovery Queue still ignores but leaves Next to you, until you've gone through **one** queue yourself.
+> **Earn sale rewards by hand first.** During a Steam sale with Discovery Queue rewards, auto-ignore in the Discovery Queue waits, and the Classic Discovery Queue still ignores but leaves Next to you, until you've gone through **one** queue yourself.
 >
 > We recommend version 1.4.3 or later.
 
@@ -110,13 +110,13 @@ Add a whole list to the same ignore queue with the lists icon in the lower left 
 
 ### Bundles and DLCs
 
-A bundle's page and a game's DLC page have an "Add to ignore queue" button. It adds the whole bundle or all of the game's DLCs to the same ignore queue, with or without Already Played games. Games in your library and on your wishlist are skipped.
+A bundle's page has an "Add bundle to ignore list" button, and a DLC's page has an "Add DLCs to ignore list" one. They add the whole bundle or all of the game's DLCs to the same ignore queue, with or without Already Played games. Games in your library and on your wishlist are skipped.
 
 <img src="assets/demo-bundle.gif" alt="Demo bundle and DLC ignore" width="600" />
 
-### Genre/Category Discovery Queue Auto-Ignore
+### Genre/Category Discovery Queue Helper
 
-Not limited to the 10 tags Steam lets you exclude. By navigating to a specific tag, genre, or category page (such as Racing or VR) and opening its Discovery Queue, you can run the automator to quickly ignore **all** games from that list, or only those with bad reviews. Games on your wishlist are passed over.
+This helper works with any tag, beyond the 10 that Steam lets you exclude. Open the Discovery Queue on a tag, genre or category page (such as Racing or VR) and run the helper to quickly ignore **all** games from that list, or only those with bad reviews. Games on your wishlist are passed over.
 
 <img src="assets/demo-queue.gif" alt="Demo Discovery Queue" width="600" />
 
@@ -133,7 +133,7 @@ No tracking, no analytics, no external servers.
 - Runs exclusively on https://store.steampowered.com/*
 - Your settings and ignore history are stored locally in `chrome.storage` and never leave your browser.
 - API calls go directly to Steam's official endpoints.
-- **No Steam API keys, passwords, or personal Steam data are stored or copied outside your browser.** It strictly uses your active session data.
+- **The extension never asks for or stores your password or a Steam API key.** It works through the Steam session you are signed in to, and your Steam data stays in your browser.
 - It does not send data to third-party servers, inject remote code, or use analytics.
 
 See [PRIVACY.md](./PRIVACY.md) for the full privacy policy.
@@ -236,7 +236,7 @@ Yes. Swipe over the bundle's capsule, then swipe over it once more to confirm. O
 - `data/dlc.json` - The DLCs of each game, from the same scan, which follow their game's ignore.
 - `src/utils.js`, `src/game-name.js` - Shared content-script utilities, the Steam API calls, and game name extraction.
 - `src/manual-ignore/` - Modules for handling swipe gestures, hotkeys, bundle ignores, and rendering badges on the storefront.
-- `src/discovery-queue/` - The automator panel in Steam's Discovery Queue window (tag, genre and category queues).
+- `src/discovery-queue/` - The helper's panel in Steam's Discovery Queue window (tag, genre and category queues).
 - `src/explore-queue/` - The Classic Discovery Queue helper (the one-game-at-a-time queue pages).
 - `src/curator/` - Curator list enumeration, the ignore queue store, and the drainer that works through it.
 - `src/widget/` - The on-page interface launcher and its panel.
@@ -249,7 +249,7 @@ Yes. Swipe over the bundle's capsule, then swipe over it once more to confirm. O
 
 ## Disclaimer
 
-This extension is provided "as is", without warranty of any kind. Use it at your own risk. Automated and bulk actions (the queue helpers, the ignore queue with curator lists, built-in lists and bundles, bulk undo) interact with Steam on your behalf — you are responsible for your own account and for respecting the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/). The authors are not liable for any consequences arising from its use.
+This extension is provided "as is", without warranty of any kind. Use it at your own risk. Automated and bulk actions (the queue helpers, the High and Max AI filter levels, the High Tags filter level, the ignore queue with curator lists, built-in lists, bundles and DLCs, bulk undo) interact with Steam on your behalf — you are responsible for your own account and for respecting the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/). The authors are not liable for any consequences arising from its use.
 
 Steam Ignore Like a Pro is not affiliated with, endorsed by, or sponsored by Valve Corporation or Steam.
 

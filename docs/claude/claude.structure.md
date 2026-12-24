@@ -19,7 +19,7 @@ Steam-Ignore-Like-a-Pro/
 │   ├── tag-catalog.js           # ILAP.TagCatalog: Steam tags for the Tags tab from data/steam-tags.json, name/search/remember
 │   ├── page-tags.js             # ILAP.PageTags: a game page's tags in vote order from the inline InitAppTagModal call. Pure
 │   ├── stats.js                 # ILAP.StatsLogic: the Last-Ignored record (count, 20-entry history, last name), the ignored-total snapshot, SOURCE labels
-│   ├── steam-net.js             # ILAP.SteamNet: ignore POST fields and result shape, fetchWithTimeout (10 s), userdata read, login probes, appdetails/GetItems reads, classifyRefusal
+│   ├── steam-net.js             # ILAP.SteamNet: ignore POST fields and result shape, fetchWithTimeout (10 s), userdata read, login probes, appdetails/GetItems reads (a 429 is told through `opts.onRateLimited`), classifyRefusal
 │   ├── ai-disclosure.js         # ILAP.AiDisclosure: word rules over a game's AI disclosure (translationOnly, liveAI), fromPage, counts. Also module.exports for build-presets.js
 │   ├── toast.js                 # ILAP.showToast: the shared bottom-right push card (curator button, Manual Ignore). EQ/DQ keep their own interactive toasts
 │   ├── utils.js                 # Content-script infrastructure: cookie sessionid, the tab's ignore/unignore POST, userdata readers, SteamAuth (login gate), StatsManager
@@ -27,6 +27,7 @@ Steam-Ignore-Like-a-Pro/
 │   ├── ignored-total.js         # Re-reads Steam's ignore-list size into ilap_ignored_total when stale (15 min) while nothing drains
 │   ├── game-name.js             # ILAP.getGameName / resolveGameName: a game's name from the DOM, appdetails as the async last resort
 │   ├── sw-handoff.js            # Caches the cookie sessionid into ilap_sw_sid and clears ilap_sw_halt for the SW drain. Chromium only
+│   ├── queue-opener.js          # SW part: a click on a queued card (toast.js) opens the toolbar popup with the ignore queue out (ilap_open_queue). Chromium only
 │   ├── master-switch.js         # ILAP.MasterSwitch.watch: ilap_master_enabled read once, then followed live
 │   ├── gate.js                  # ILAP.IgnoreGate: the shared ignore-POST rate governor (slots, 429 penalty, stop verdicts, foreground yield, paceRead)
 │   ├── steam-activity.js        # Tells IgnoreGate about the user's activity and Steam's own ignore POSTs on a store page. Content script only
@@ -94,7 +95,7 @@ Steam-Ignore-Like-a-Pro/
 │   ├── icons.js                 # ILAP_Icons: SVG glyphs used by more than one UI file
 │   ├── popup_markup.js          # ILAP_PopupMarkup: the shared panel body markup
 │   ├── icon-spin.js             # ILAP_IconSpin: turns the app icon (header, launcher, stub) while the ignore queue has work
-│   ├── snow.js                  # ILAP_Snow: the snowflake button after the title, snow on the panel background, html[data-ilap-snow] for the swipe heads
+│   ├── snow.js                  # ILAP_Snow: the snowflake button after the title, snow on the panel background, html[data-ilap-snow] for the swipe heads, the holiday wheel (name, greeting, thanks) in the title
 │   ├── popup_main.js            # ILAP_Popup.init: the panel's composition root, stats, storage routing, popup-window surface routing
 │   ├── popup_settings.js        # ILAP_Settings: the settings screen and language grid. Also ILAP.PopupSelect (styled droplist)
 │   ├── popup_tabs.js            # ILAP_Tabs: the tab line, its drop-down panel, the settings screen slide, resize/fold motion helpers
@@ -262,7 +263,7 @@ Steam-Ignore-Like-a-Pro/
     │   ├── news-dot.spec.js         # News dots
     │   ├── surface-stub.spec.js     # Popup window routing by surface mode
     │   ├── tooltips.spec.js         # Own tooltips inside the panel in every locale
-    │   ├── a11y.spec.js             # Section 508 checks
+    │   ├── a11y.spec.js             # accessibility checks (WCAG 2.0 AA)
     │   ├── motion.spec.js           # Every show/hide animates, none with reduced motion
     │   └── popup-height.spec.js     # The 600px toolbar popup budget in every locale
     ├── curator/
@@ -305,7 +306,7 @@ Steam-Ignore-Like-a-Pro/
 - **Userdata lags a POST by ~15 s** (`SteamNet.USERDATA_LAG_MS`). The drainer and `ignored-total.js` wait it out. A userdata read with no ignores, wishlist or library while the 7-day total snapshot says there are ignores counts as no read (`StatsLogic.looksAnonymous` / `contradictsTotal`). A signed-out read must never become a total of 0.
 - **A 400 on the ignore POST is a per-appid region lock** (`classifyRefusal`, checked against appdetails `success:false`). The drainer skips it in one attempt, and in the SW before the halt counter sees it.
 - **SW drain (Chromium only).** `sw-handoff.js` caches `ilap_sw_sid` from every store page, writing only on change so the worker is not woken for nothing. `background.js` refuses gate waits over 20 s (the worker would die mid-sleep) and resumes from the `ilap_sw_drain` alarm (≥60 s). Two consecutive failed POSTs set `ilap_sw_halt` before `MAX_FAILS` can burn an appid. Any store-page visit re-arms. Only a master-off stop parks the alarm, since that is the only stop whose cure is a storage write the worker hears.
-- **Firefox drains from the content script.** Its background is `news.js`, `news-badge.js`, `migrate.js`. `build.js` `PLATFORM_EXCLUDES.firefox` drops `src/background.js` and `src/sw-handoff.js` from the package and from Firefox's content scripts. `migrate.js` reaps a stale `ilap_sw_sid` / `ilap_sw_halt` where `chrome.alarms` is absent.
+- **Firefox drains from the content script.** Its background is `news.js`, `news-badge.js`, `migrate.js`. `build.js` `PLATFORM_EXCLUDES.firefox` drops `src/background.js`, `src/sw-handoff.js` and `src/queue-opener.js` from the package and from Firefox's content scripts. `migrate.js` reaps a stale `ilap_sw_sid` / `ilap_sw_halt` where `chrome.alarms` is absent.
 - **Review shades are sets.** `steam-palette.js` lists each band's current shade first and older ones behind it, so a rollback still classifies. Live guards and the canary accept only the current shade. A drifted private copy once made Keep High Score ignore nothing for a release.
 - **SSA 4.C.** DQ Start, every DQ advance and EQ auto-advance refuse while `SaleReward.check()` says 'pending'. An unreadable answer allows.
 - **Popup storage reads are by name.** Never `chrome.storage.local.get(null)`, because the ignore log and curator cache are most of storage. `load-order.unit.spec.js` enforces it.
@@ -411,7 +412,7 @@ Steam-Ignore-Like-a-Pro/
 
 ### Chromium service worker (`src/background.js` `importScripts`)
 
-`escape.js`, `settings-schema.js`, `stats.js`, `steam-net.js`, `news.js`, `news-badge.js`, `migrate.js`, `gate.js`, `ignore-log.js`, `curator/lease.js`, `curator/store.js`, `dlc.js`, `curator/done-marks.js`, `curator/drainer.js`, `presets.js`, `preset-run.js`, `ai-max.js`. It shims `window` to `self` first and loads no `utils.js`, so it brings its own sessionid, ignore POST, stats writes and gate seam.
+`escape.js`, `settings-schema.js`, `stats.js`, `steam-net.js`, `news.js`, `news-badge.js`, `migrate.js`, `gate.js`, `ignore-log.js`, `curator/lease.js`, `curator/store.js`, `dlc.js`, `curator/done-marks.js`, `curator/drainer.js`, `presets.js`, `preset-run.js`, `ai-max.js`, `queue-opener.js`. It shims `window` to `self` first and loads no `utils.js`, so it brings its own sessionid, ignore POST, stats writes and gate seam.
 
 ### Firefox background
 

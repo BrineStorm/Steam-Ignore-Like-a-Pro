@@ -8,6 +8,7 @@
 
     const I = window.ILAP;
     const Store = I.Curator.Store;
+    const rateLimited = { onRateLimited: (ms) => I.IgnoreGate.reportRateLimited(ms) };
 
     // 400 classification wraps the POST here, not inside apiIgnoreGame: EQ and
     // DQ share that function and neither retries nor skips a failed appid.
@@ -18,9 +19,9 @@
         lease: I.Curator.Lease,
         api: {
             ignore: async (appid, reason) =>
-                I.classifyRefusal(appid, await I.apiIgnoreGame(appid, reason)),
+                I.classifyRefusal(appid, await I.apiIgnoreGame(appid, reason), rateLimited),
             unignore: async (appid) =>
-                I.classifyRefusal(appid, await I.apiUnignoreGame(appid)),
+                I.classifyRefusal(appid, await I.apiUnignoreGame(appid), rateLimited),
             creator: (clanid, ignore) => I.apiCreatorIgnore(clanid, ignore)
         },
         creators: I.Creators,
@@ -31,7 +32,7 @@
             lastSlotAt: () => I.IgnoreGate.lastSlotAt(),
             quietUntil: () => I.IgnoreGate.quietUntil()
         },
-        fetchUserdata: () => I.fetchIgnoredAppsStrict({ onRateLimited: (ms) => I.IgnoreGate.reportRateLimited(ms) }),
+        fetchUserdata: () => I.fetchIgnoredAppsStrict(rateLimited),
         probeLogin: () => I.SteamAuth.probeLogin(),
         stats: {
             save: (name, reason, appid) => I.saveStats(name, I.StatsLogic.miSourceLabel(reason), appid),

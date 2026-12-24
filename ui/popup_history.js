@@ -120,6 +120,7 @@
         // entry is the name it shows. The list then goes on from the next one,
         // so the box and the list show four different games.
         const boxed = !!history[0] && history[0].name === lastName;
+        // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
         root.getElementById('last-game').innerHTML = boxed ? historyLabelHtml(history[0]) : Sanitizer.escapeHTML(lastName || t('none'));
         // The box opens its entry's page too, like the list's entries.
         const lastRow = root.getElementById('last-ignored-row');
@@ -133,6 +134,7 @@
             else lastRow.removeAttribute('role');
         }
         const lastSrc = root.getElementById('last-src');
+        // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
         if (lastSrc) lastSrc.innerHTML = boxed ? sourceIcon(history[0]) : '';
         const listed = history.slice(boxed ? 1 : 0, boxed ? 4 : 3);
         // Nothing past the box: no list to drop down, and no chevron promising one.
@@ -158,6 +160,7 @@
         // Rebuilt only when it changed: a re-render of the same list keeps
         // the keyboard focus on its entry.
         if (historyHtml.get(historyDiv) !== html) {
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             historyDiv.innerHTML = html;
             historyHtml.set(historyDiv, html);
         }

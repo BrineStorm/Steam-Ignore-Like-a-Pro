@@ -320,6 +320,7 @@
             const lock = anchor.dataset.lock || '';
             const text = this.t(!lock && this.ignored.has(anchor.dataset.clanid) ? 'creator_unignore' : 'creator_ignore');
             if (btn.textContent !== text || btn.dataset.lock !== lock) {
+                // eslint-disable-next-line no-unsanitized/property -- a constant SVG of ours
                 btn.innerHTML = lock ? LOCK_SVG : '';
                 if (this.iconUrl) {
                     const logo = document.createElement('img');

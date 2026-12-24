@@ -22,10 +22,9 @@ test.describe('Explore Queue — intent persistence and navigation', () => {
         expect(appid).toBeTruthy();
 
         await page.locator(SEL.runBtn).click();
-        await page.waitForTimeout(300);
+        await expect.poll(async () => (await readSession(page)).ACTIVE).toBe('true');
 
         const session = await readSession(page);
-        expect(session.ACTIVE).toBe('true');
         expect(session.ACTIVE_APPID).toBe(appid);
     });
 
@@ -82,7 +81,7 @@ test.describe('Explore Queue — intent persistence and navigation', () => {
         }
 
         await page.locator(SEL.runBtn).click();
-        await page.waitForTimeout(300);
+        await expect.poll(async () => (await readSession(page)).ACTIVE).toBe('true');
 
         // Synchronously dispatch click + read token in the same JS turn so we
         // observe the listener's effect before any navigation kicks in.

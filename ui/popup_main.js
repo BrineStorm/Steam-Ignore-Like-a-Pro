@@ -129,9 +129,12 @@
         root.getElementById('count-link').textContent = count;
         const tip = root.getElementById('count-tip');
         if (total === null) { tip.textContent = t('total_not_read'); return; }
-        // Escaped with a stand-in for the number, which then becomes the <b>.
-        const onSteam = Sanitizer.escapeHTML(t('total_on_steam', { n: '\u0001' })).replace('\u0001', `<b>${total}</b>`);
-        tip.innerHTML = `${onSteam}<br>${Sanitizer.escapeHTML(t('total_read_at', { time: formatReadTime(snapshot.ts) }))}`;
+        // With a stand-in for the number, which then becomes the <b>.
+        const [before, after] = t('total_on_steam', { n: '\u0001' }).split('\u0001');
+        const n = document.createElement('b');
+        n.textContent = total;
+        tip.replaceChildren(before, ...(after === undefined ? [] : [n, after]),
+            document.createElement('br'), t('total_read_at', { time: formatReadTime(snapshot.ts) }));
     }
 
     // The Already Played line comes and goes with its shortcut. The card, and
@@ -149,11 +152,13 @@
         const before = box.querySelectorAll('.hint-line').length;
         if (!before || before === lines || !box.animate
             || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             box.innerHTML = html;
             return;
         }
         let to, line;
         if (lines > before) {
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             box.innerHTML = html;
             to = box.getBoundingClientRect().height;
             line = box.querySelector('.hint-line.is-played');
@@ -175,6 +180,7 @@
             grow.cancel();
             if (fade) fade.cancel();
             box.style.overflow = '';
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             if (lines < before) box.innerHTML = html;
         };
         hintAnims.set(box, { html, stop });
@@ -612,7 +618,7 @@
     function renderPopupStub(mount) {
         mount.innerHTML = `
             <div id="ilap-popup-stub">
-                <img src="${chrome.runtime.getURL('assets/icons/icon128.png')}" alt="">
+                <img alt="">
                 <p id="ilap-stub-msg" data-i18n="popup_stub_message"></p>
                 <div id="ilap-stub-progress" hidden>
                     <span id="ilap-stub-progress-text"></span>
@@ -622,11 +628,13 @@
                     <button type="button" id="ilap-stub-switch" data-i18n="popup_stub_switch"></button>
                 </span>
             </div>`;
+        mount.querySelector('#ilap-popup-stub img').src = chrome.runtime.getURL('assets/icons/icon128.png');
         if (window.ILAP && window.ILAP.i18n) window.ILAP.i18n.applyDom(mount);
         window.ILAP_IconSpin.add(mount.querySelector('#ilap-popup-stub img'));
 
         const btn = mount.querySelector('#ilap-stub-switch');
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (e) => {
+            if (!e.isTrusted) return;
             chrome.storage.local.set({ [window.ILAP.Surface.KEY]: 'popup' });
         });
 
@@ -679,7 +687,10 @@
     // signpost (stub) pointing at the on-page widget; in popup mode it hosts the
     // full UI. A surface flip simply reloads the window — the popup is stateless,
     // so re-bootstrapping beats swapping live views (and their listeners) in place.
+    // This file also loads on every store page, where the page could plant a
+    // mount of its own: the bootstrap runs only in the extension's own popup.html.
     function bootstrapPopupWindow() {
+        if (location.origin !== new URL(chrome.runtime.getURL('')).origin) return;
         const mount = document.getElementById('ilap-popup-mount');
         if (!mount || mount.dataset.ilapMounted) return;
         mount.dataset.ilapMounted = '1';
@@ -690,7 +701,7 @@
             document.documentElement.lang = window.ILAP.i18n.getLang();
             const mode = Surface.resolve(res[Surface.KEY], navigator.userAgent);
             if (mode === 'popup') {
-                mount.innerHTML = window.ILAP_PopupMarkup;
+                mount.replaceChildren(...window.ILAP_PopupBody().childNodes);
                 const popup = initPopup(document);
                 // Opened by a click on a queued card (src/queue-opener.js): the queue out.
                 const OPEN_KEY = 'ilap_open_queue';

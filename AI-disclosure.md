@@ -18,7 +18,7 @@ This is a browser extension consisting of **source code**, **icons**, **UI asset
 
 ## SOLID assessment (Claude AI review)
 
-Evaluated against the source as of December 17, 2026 (release 1.4.2).
+Evaluated against the source as of December 24, 2026 (release 1.4.4).
 
 | Criterion | Score | Key note |
 |-----------|-------|----------|

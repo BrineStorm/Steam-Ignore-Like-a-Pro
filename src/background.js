@@ -128,15 +128,16 @@ importScripts(
 
     // Classified before trackFails sees the result: two region-locked titles in
     // a row must not halt the route.
+    const rateLimited = { onRateLimited: (ms) => Gate.reportRateLimited(ms) };
     async function apiIgnore(appid, reason) {
         if (!cachedSid) return Net.ignoreFailed();
         return trackFails(await Net.classifyRefusal(appid, await post(
-            Object.assign({ sessionid: cachedSid }, Net.ignoreFields(appid, reason)))));
+            Object.assign({ sessionid: cachedSid }, Net.ignoreFields(appid, reason))), rateLimited));
     }
     async function apiUnignore(appid) {
         if (!cachedSid) return Net.ignoreFailed();
         return trackFails(await Net.classifyRefusal(appid, await post(
-            Object.assign({ sessionid: cachedSid }, Net.unignoreFields(appid)))));
+            Object.assign({ sessionid: cachedSid }, Net.unignoreFields(appid))), rateLimited));
     }
 
     // Last-Ignored stats for drained MI jobs: this world's own read-modify-write
@@ -292,7 +293,7 @@ importScripts(
         // absorber. The tab drainer's own kick() catches (curator/drainer.js);
         // this same-named wrapper has to as well.
         get({ [HALT_KEY]: false })
-            .then((d) => d[HALT_KEY] ? null : drainer.drain().catch(() => {}))
+            .then((d) => d[HALT_KEY] ? null : drainer.drain().catch((e) => console.warn('[ILAP] SW drain pass failed:', e)))
             .then(syncAlarm)
             .catch((e) => console.warn('[ILAP] SW drain kick failed:', e));
     }

@@ -81,7 +81,7 @@
         const I = window.ILAP;
         const S = I.Settings;
         const data = await I.loadPresets();
-        if (!data || !(data.rev || {})[key]) return null;
+        if (!data || !data.rev || !Object.prototype.hasOwnProperty.call(data.rev, key)) return null;
         const keys = Object.keys(data.rev);
         const DoneMarks = I.Curator.DoneMarks;
         const d = await get([S.KEYS.AI_LEVEL, I.AI_SPARED_KEY, ...Object.values(S.AI_KEEP_KEYS),
@@ -116,7 +116,7 @@
         if (!p) return null;
         const I = window.ILAP;
         const out = await I.Curator.Store.stagePreset(key, await I.Dlc.inline(p.appids), p.rev,
-            { removals: await I.Dlc.inline(p.removals), idle, byMax });
+            { removals: await I.Dlc.inlineLogged(p.removals), idle, byMax });
         if (out && out.kind === 'empty') await I.Curator.DoneMarks.markPresetDone({ presetKey: key, presetRev: p.rev });
         return out;
     }

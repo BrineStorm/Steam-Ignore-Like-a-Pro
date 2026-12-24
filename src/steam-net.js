@@ -47,7 +47,7 @@
             const res = await fetchWithTimeout(`${USERDATA_URL}?_=${Date.now()}`, {
                 credentials: 'include', cache: 'no-store'
             });
-            if (res.status === 429 && opts && opts.onRateLimited) await opts.onRateLimited(ignoreResult(res).retryAfterMs);
+            await told429(res, opts);
             if (!res.ok) return null;
             const data = await res.json();
             const ignored = data && data.rgIgnoredApps;
@@ -64,6 +64,11 @@
         } catch (e) {
             return null;
         }
+    }
+
+    // A 429 goes to `opts.onRateLimited(retryAfterMs)`, when the caller gave one.
+    async function told429(res, opts) {
+        if (res.status === 429 && opts && opts.onRateLimited) await opts.onRateLimited(ignoreResult(res).retryAfterMs);
     }
 
     // Each entry is { tagid, name } or a bare id. Anything else is skipped.
@@ -122,13 +127,15 @@
     // 1:1 with appdetails `success:false` (verified). true only on that evidence;
     // false/null leave the caller on its systemic-failure path. No cc override:
     // the session's own region must decide. `credentials` matters in the SW,
-    // where the request is cross-origin.
+    // where the request is cross-origin. `opts` here and in the two reads below
+    // as for fetchIgnoredAppsStrict.
     const APPDETAILS_URL = 'https://store.steampowered.com/api/appdetails';
-    async function checkAppUnavailable(appid) {
+    async function checkAppUnavailable(appid, opts) {
         try {
             const res = await fetchWithTimeout(`${APPDETAILS_URL}?appids=${appid}`, {
                 credentials: 'include'
             });
+            await told429(res, opts);
             if (!res.ok) return null;
             const data = await res.json();
             const entry = data && data[appid];
@@ -138,9 +145,10 @@
 
     // A game's localized name from appdetails, sanitized, or null. The last
     // resort of name resolution (src/game-name.js).
-    async function fetchAppName(appid) {
+    async function fetchAppName(appid, opts) {
         try {
             const res = await fetchWithTimeout(`${APPDETAILS_URL}?appids=${appid}&filters=basic`);
+            await told429(res, opts);
             if (!res.ok) return null;
             const data = await res.json();
             const entry = data && data[appid];
@@ -151,9 +159,10 @@
 
     // A game's DLCs as appdetails lists them, appid strings, or null when
     // Steam did not answer. The caller paces it (IgnoreGate.paceRead).
-    async function fetchAppDlcs(appid) {
+    async function fetchAppDlcs(appid, opts) {
         try {
             const res = await fetchWithTimeout(`${APPDETAILS_URL}?appids=${appid}&filters=basic`);
+            await told429(res, opts);
             if (!res.ok) return null;
             const data = await res.json();
             const entry = data && data[appid];
@@ -173,7 +182,7 @@
         const input = { ids: [id], context, data_request: dataRequest };
         try {
             const res = await fetchWithTimeout(GET_ITEMS + encodeURIComponent(JSON.stringify(input)));
-            if (res.status === 429 && opts && opts.onRateLimited) await opts.onRateLimited(ignoreResult(res).retryAfterMs);
+            await told429(res, opts);
             if (!res.ok) return null;
             const data = await res.json();
             const items = data && data.response && data.response.store_items;
@@ -195,7 +204,7 @@
         };
         try {
             const res = await fetchWithTimeout(GET_ITEMS + encodeURIComponent(JSON.stringify(input)));
-            if (res.status === 429 && opts && opts.onRateLimited) await opts.onRateLimited(ignoreResult(res).retryAfterMs);
+            await told429(res, opts);
             if (!res.ok) return null;
             const data = await res.json();
             const items = data && data.response && data.response.store_items;
@@ -220,8 +229,8 @@
     // is what the correlation was established for, and a timeout or 5xx must stay
     // a systemic failure. Each world wraps its own POST; the SW before its halt
     // counter.
-    async function classifyRefusal(appid, res) {
-        if (res.status === 400 && (await checkAppUnavailable(appid)) === true) {
+    async function classifyRefusal(appid, res, opts) {
+        if (res.status === 400 && (await checkAppUnavailable(appid, opts)) === true) {
             res.unavailable = true;
         }
         return res;

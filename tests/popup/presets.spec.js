@@ -515,7 +515,14 @@ test.describe('Popup — built-in ignore lists drawer', () => {
         await expect(row(page, 'denuvo').locator('.list-add')).toBeEnabled();
         // The finished year shows its state in place of the +, the next one is on offer.
         await showRow(page, 'ai_' + FIRST);
-        await expect(row(page, 'ai_' + FIRST).locator('.list-state')).toHaveText('✓ Ignored');
+        const done = row(page, 'ai_' + FIRST).locator('.list-state.is-done');
+        // A green ✓ in the +'s width, named and with its tip.
+        await expect(done).toHaveAccessibleName('Ignored');
+        expect((await done.boundingBox()).width).toBe(26);
+        await expect(done.locator('.list-done-tip')).toBeHidden();
+        await done.focus();
+        await expect(done.locator('.list-done-tip')).toBeVisible();
+        await expect(done.locator('.list-done-tip')).toHaveText('Ignored');
         await expect(row(page, 'ai_' + SECOND).locator('.list-add')).toBeEnabled();
     });
 
@@ -524,7 +531,7 @@ test.describe('Popup — built-in ignore lists drawer', () => {
         await openPopup(page, context);
         await openDrawer(page);
         await showRow(page, 'denuvo');
-        await expect(row(page, 'denuvo').locator('.list-state')).toHaveText('✓ Ignored');
+        await expect(row(page, 'denuvo').locator('.list-state.is-done')).toHaveAccessibleName('Ignored');
 
         // What the drainer does on a rollback of one of its games (DoneMarks.unmarkPresets).
         await page.evaluate(() => new Promise(r => chrome.storage.local.remove('ilap_preset_done_denuvo', r)));
@@ -926,7 +933,7 @@ test.describe('Popup — built-in lists changed since they were run', () => {
 
         // The drainer ran it to its end at this version.
         await setExtensionStorage(context, { ilap_curator_queue: [], [done('denuvo')]: DATA.rev.denuvo });
-        await expect(row(page, 'denuvo').locator('.list-state')).toHaveText('✓ Ignored');
+        await expect(row(page, 'denuvo').locator('.list-state.is-done')).toHaveAccessibleName('Ignored');
         await expect(dot(page, 'denuvo')).toHaveCount(0);
     });
 

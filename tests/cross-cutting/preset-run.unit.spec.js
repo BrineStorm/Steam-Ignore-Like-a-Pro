@@ -38,7 +38,7 @@ function load({ storage = {}, queue = [], log = [], blocked = [] } = {}) {
     }
     const I = sandbox.window.ILAP;
     I.loadPresets = async () => DATA;
-    I.Dlc = { inline: async (appids) => appids.map(String) };
+    I.Dlc = { inline: async (appids) => appids.map(String), inlineLogged: async (appids) => appids.map(String) };
     I.IgnoreLog = { getLog: async () => log };
     I.Curator = {
         Store: Object.assign(storeVocab(), {

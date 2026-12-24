@@ -74,6 +74,10 @@
         // Snow (ui/snow.js): snow on the panel background and snowflake
         // heads on the swipes. Off unless true.
         SNOW: 'ilap_snow',
+        // The last holiday the panel greeted, such as 'ny-2027' or
+        // 'lunar-2027' (ui/snow.js). An install writes its time (migrate.js),
+        // so a holiday under way then is not greeted.
+        HOLIDAY_SEEN: 'ilap_holiday_seen',
     });
 
     // The Queue Helper's two modes: ignore bad reviews only, or everything.

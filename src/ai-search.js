@@ -141,6 +141,7 @@
             this.ticks = {};
             const el = document.createElement('div');
             el.id = BLOCK_ID;
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             el.innerHTML = `<div class="block ilap-ais-clip"><div class="block_header labs_block_header ilap-ais-head" role="button" tabindex="0"><div>`
                 + `<span data-key="ai_search_title"></span><img class="ilap-ais-icon" src="${chrome.runtime.getURL('assets/icons/icon48.png')}" alt="" data-ilap-tip="Steam Ignore Like a Pro"></div></div>`
                 + `<div class="ilap-ais-body"><div class="ilap-ais-clip"><div class="block_content"><div class="ilap-ais-level"></div><div class="ilap-ais-rows">`
@@ -244,6 +245,7 @@
                 el.dataset.ilapTip = this.t(el.dataset.tipKey);
                 el.setAttribute('aria-description', el.dataset.ilapTip);
             });
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             this.pane.innerHTML = this.level.html();
             this.level.built();
             this.level.paint();

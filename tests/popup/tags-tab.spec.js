@@ -270,6 +270,15 @@ test.describe('Popup — the Tags tab', () => {
         await expect(search).toHaveValue('');
         await expect(pane.locator('.tags-nomatch')).toBeHidden();
 
+        // A letter or two suggests nothing, or the one tag of that whole name.
+        await search.fill('an');
+        await expect(pane.locator('#tags-suggest')).toBeHidden();
+        await expect(search).toHaveAttribute('aria-expanded', 'false');
+        await search.fill('vr');
+        await expect(pane.locator('#tags-suggest .tags-opt')).toHaveText(['VR']);
+        await search.fill('ani');
+        await expect(pane.locator('#tags-suggest .tags-opt').first()).toHaveText('Animals');
+
         await search.fill('roguel');
         await page.keyboard.press('ArrowDown');
         await expect(pane.locator('.tags-opt.active')).toHaveCount(1);
@@ -282,6 +291,28 @@ test.describe('Popup — the Tags tab', () => {
         // The focus goes to the next tag's remove button.
         await expect(pane.getByRole('button', { name: 'Remove Anime' })).toBeFocused();
         await expect.poll(async () => (await stored(context)).ilap_tag_ids).toHaveLength(3);
+    });
+
+    test('the tags the account excludes on Steam are counted by the title and named in its tip, read only, and follow storage', async ({ page, context }) => {
+        await setExtensionStorage(context, { ilap_tag_level: 1, ilap_tag_ids: [SOULS], ilap_tag_excluded: [PIXEL, ANIME, 99999999] });
+        const pane = await openTagsTab(page, context);
+        const steam = pane.locator('.tags-steam');
+        // A tag Steam no longer has is left out.
+        await expect(steam).toHaveAccessibleName('Steam · 2');
+        await expect(steam).toHaveAccessibleDescription(/^Already in your Tags To Exclude on Steam/);
+        const tip = steam.locator('.tags-steam-tip');
+        await expect(tip).toBeHidden();
+        await steam.focus();
+        await expect(tip).toBeVisible();
+        await expect(tip.locator('b')).toHaveText('Already in your Tags To Exclude on Steam');
+        expect(await tip.locator('.tags-steam-names').evaluate(el => el.textContent)).toBe('Anime\nPixel Graphics');
+        await expect(steam.locator('button, a, input')).toHaveCount(0);
+        // The tip stays in the panel.
+        const [t, p] = [await tip.boundingBox(), await pane.boundingBox()];
+        expect(t.x).toBeGreaterThanOrEqual(p.x);
+        expect(t.x + t.width).toBeLessThanOrEqual(p.x + p.width);
+        await setExtensionStorage(context, { ilap_tag_excluded: [] });
+        await expect(steam).toBeHidden();
     });
 
     test('a tag the account excludes on Steam is greyed in the search, and a click or Enter shows its tip without picking it', async ({ page, context }) => {

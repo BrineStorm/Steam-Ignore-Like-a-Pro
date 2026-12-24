@@ -220,14 +220,16 @@ function buildPlatform(browser) {
 
     if (!fs.existsSync(manifestPath)) {
         console.error('Error: Manifest not found at: ' + manifestPath);
-        return;
+        process.exit(1);
     }
 
     if (fs.existsSync(outputDir)) {
         try {
             fs.rmSync(outputDir, { recursive: true, force: true });
         } catch (e) {
+            // A stale file left in the build would ship.
             console.error('Error cleaning dir: ' + e.message);
+            process.exit(1);
         }
     }
     fs.mkdirSync(outputDir, { recursive: true });

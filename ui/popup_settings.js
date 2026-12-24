@@ -128,6 +128,7 @@
             const wasOpen = menu.classList.contains('open');
             closeAll();
             if (wasOpen) return;
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             menu.innerHTML = Array.from(select.options).map((opt, i) => {
                 const cls = (opt.value === select.value ? ' selected' : '') + (opt.disabled ? ' disabled' : '');
                 return `<div class="select-opt${cls}" data-value="${esc(opt.value)}">${shortcutDisplay(opt.value, slot + '-' + i, labels)}</div>`;
@@ -211,6 +212,7 @@
             const pane = this.langPane;
             if (!pane) return;
             const focused = pane.contains(this.root.activeElement);
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             pane.innerHTML = langGrid();
             const cur = focused && pane.querySelector('.lang-opt.selected');
             if (cur) cur.focus();
@@ -237,6 +239,7 @@
 
             // DLCs follow their game on every path (src/dlc.js), so the switch sits
             // with the general settings, outside the per-feature sections.
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             this.container.innerHTML = `
                 ${surfaceRow}
                 <div class="stat-row dlc-follow-row">
@@ -515,8 +518,11 @@
             const dDisp = this.root.getElementById('default-key-display');
             const pDisp = this.root.getElementById('platform-key-display');
             const uDisp = this.root.getElementById('unignore-key-display');
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             if (dDisp) dDisp.innerHTML = shortcutDisplay(els.dSel.value, 'def');
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             if (pDisp) pDisp.innerHTML = shortcutDisplay(els.pSel.value, 'plat');
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             if (uDisp) uDisp.innerHTML = shortcutDisplay(els.uSel.value, 'unig', UNIGNORE_LABELS);
         }
 

@@ -516,7 +516,13 @@
         // The host decides what wakes a pass: its storage listener calls this
         // (drainer-host.js, background.js). The standby interval is armed by
         // drain() only while a job exists.
-        kick() { this.drain().catch(() => {}); }
+        // A failed pass is logged, unless the extension was updated under this
+        // page: then every pass fails the same way until the page reloads.
+        kick() {
+            this.drain().catch((e) => {
+                if (!/context invalidated/i.test(String(e && e.message))) console.warn('[ILAP] Drain pass failed:', e);
+            });
+        }
 
         _policyOf(job) { return this.policies[this.store.jobType(job)]; }
 

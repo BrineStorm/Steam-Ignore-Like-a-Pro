@@ -351,11 +351,10 @@
                 excludedTags().then((map) => { if (map.size) paintTagsNow(); }, () => {});
             };
 
-            // The flags, the badges and the note speak the panel's language,
+            // The flags and the note speak the panel's language,
             // which the stored choice sets after the first marks may be on the page.
             window.ILAP.i18n.onLangChange(() => {
                 aiMarks.relabel();
-                MI.relabelBadges();
                 if (this.aiNote) this.aiNote.relabel();
                 this.paintPageTags();
             });

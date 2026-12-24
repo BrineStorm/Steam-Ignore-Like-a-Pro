@@ -2,7 +2,6 @@
 (function() {
     'use strict';
 
-    const Sanitizer = window.ILAP.Sanitizer;
     const { fadeOut, sharpen, sizeToCapsule, ensurePositioning, applyBlur, trailerOf } = window.ILAP.ManualIgnore.MarkDom;
 
     // A collaborator is checked as its class is built, so a wiring slip fails
@@ -46,12 +45,11 @@
             const overlay = document.createElement('div');
             overlay.className = `ilap-ignored-overlay ${typeClass}` + (auto ? ' ilap-ignored-auto' : '');
             overlay.dataset.ilapAppid = appid;
-            // Its words' language, for the uppercase of the label (Turkish
-            // dotted i, Greek accents).
-            overlay.lang = window.ILAP.i18n.getLang();
-            // The key of its words on hover (FloatTip), and of its label, for relabel.
+            // The label is English in every language, so its uppercase is too
+            // (a Turkish page would dot the i).
+            overlay.lang = 'en';
+            // The key of its words on hover (FloatTip).
             overlay.dataset.ilapTipKey = reason === 2 ? 'ignored_already_played_applied_by' : 'ignore_applied_by';
-            if (auto === 'tag') overlay.dataset.ilapLabel = 'badge_ignored_tag';
 
             if (reason === 2) overlay.style.backgroundColor = '#4072CB';
 
@@ -65,22 +63,15 @@
                 });
             }
 
-            // A game the Tags tab ignored says so in the panel's language. Every
-            // other badge reads IGNORED.
-            const label = auto === 'tag' ? Sanitizer.escapeHTML(t('badge_ignored_tag')) : 'IGNORED';
+            // English in every language, like IGNORED: the shortest words, which
+            // fit Steam's smallest capsules (120 px, a bundle's contents).
+            const label = auto === 'tag' ? 'Ignored by tag' : 'IGNORED';
 
-            overlay.innerHTML = `<span class="ilap-badge-label">${label}</span>`;
+            const span = document.createElement('span');
+            span.className = 'ilap-badge-label';
+            span.textContent = label;
+            overlay.appendChild(span);
             return overlay;
-        }
-
-        // The badges on the page in the panel's language, once it changes.
-        static relabel() {
-            const lang = window.ILAP.i18n.getLang();
-            for (const overlay of document.querySelectorAll('.ilap-ignored-overlay[data-ilap-tip-key]')) {
-                overlay.lang = lang;
-                const label = overlay.querySelector('.ilap-badge-label');
-                if (label && overlay.dataset.ilapLabel) label.textContent = t(overlay.dataset.ilapLabel);
-            }
         }
     }
 
@@ -312,19 +303,23 @@
             // An element of ours names its own words (the AI note's flag and
             // buttons, ai-page.js), with the same stand-in for the icon.
             const own = flag.dataset.ilapTip;
-            // Our IGNORED badge, its words by the key it keeps for relabel.
+            // Our IGNORED badge, its words by the key it keeps.
             const badge = own === undefined && flag.classList.contains('ilap-ignored-overlay');
             const ai = own === undefined && !badge && flag.classList.contains('ilap-ai-tag');
             const played = own === undefined && !badge && !ai && flag.parentElement.classList.contains('ilap-steam-tint-played');
-            // Escaped with a stand-in for the icon, which then becomes the <img>.
+            // Text with a stand-in for the icon, which then becomes the <img>.
             // The badge's and the AI mark's text end with it.
             const text = own !== undefined ? own : badge ? t(flag.dataset.ilapTipKey) + ' \u0001'
                 : ai ? t('ai_tag_tip') + ' \u0001'
                 : t(played ? 'steam_tint_tip_played' : 'steam_tint_tip_ignore', { icon: '\u0001' });
             // A control aimed at answers sooner than a mark passed on the way.
             this.tip.classList.toggle('ilap-tooltip-quick', own !== undefined);
-            const icon = `<img src="${Sanitizer.escapeHTML(this.resources.getIconUrl('icon16.png'))}" alt="">`;
-            this.tip.innerHTML = Sanitizer.escapeHTML(text).replace('\u0001', icon);
+            const icon = document.createElement('img');
+            icon.src = this.resources.getIconUrl('icon16.png');
+            icon.alt = '';
+            const at = text.indexOf('\u0001');
+            if (at < 0) this.tip.replaceChildren(text);
+            else this.tip.replaceChildren(text.slice(0, at), icon, text.slice(at + 1));
             // Above the flag's left edge: Steam keeps that edge put while the
             // flag expands from its icon into the word. Above the AI mark's
             // right edge when the mark sits in the capsule's right corner, as
@@ -355,7 +350,6 @@
 
     window.ILAP.ManualIgnore.DuplicateDetector = DuplicateDetector;
     window.ILAP.ManualIgnore.BadgeRenderer = BadgeRenderer;
-    window.ILAP.ManualIgnore.relabelBadges = () => BadgeFactory.relabel();
     window.ILAP.ManualIgnore.SteamFlagTint = SteamFlagTint;
     window.ILAP.ManualIgnore.FloatTip = FloatTip;
     window.ILAP.ManualIgnore.pageTips = pageTips;

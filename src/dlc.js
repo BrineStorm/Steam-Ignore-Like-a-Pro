@@ -46,12 +46,31 @@
         const list = (appids || []).map(String);
         if (!(await enabled())) return list;
         const data = await load();
+        return spread(list, game => dlcsOf(data, game));
+    }
+
+    // The DLCs the log has following each game (IgnoreLog.followersOf),
+    // whatever the switch says now: a rollback takes off only those. A DLC
+    // ignored on its own stays ignored.
+    const loggedFollowers = async (games) => {
+        const Log = window.ILAP.IgnoreLog;
+        const followers = Log.followersOf(await Log.getLog(), games);
+        return game => followers.get(game) || [];
+    };
+
+    // A rollback's list, each game followed by its logged DLCs.
+    async function inlineLogged(appids) {
+        const list = (appids || []).map(String);
+        return spread(list, await loggedFollowers(list));
+    }
+
+    function spread(list, dlcsOfGame) {
         const Store = window.ILAP.Curator.Store;
         const listed = new Set(list);
         const out = [];
         for (const game of list) {
             out.push(game);
-            for (const dlc of dlcsOf(data, game)) {
+            for (const dlc of dlcsOfGame(game)) {
                 if (listed.has(dlc)) continue;
                 listed.add(dlc);
                 out.push(Store.followerItem(dlc, game));
@@ -61,8 +80,9 @@
     }
 
     async function queue(undo, game, name, since) {
-        if (!(await enabled())) return;
-        const dlcs = dlcsOf(await load(), String(game));
+        if (!undo && !(await enabled())) return;
+        const dlcs = undo ? (await loggedFollowers([String(game)]))(String(game))
+            : dlcsOf(await load(), String(game));
         if (!dlcs.length) return;
         const Store = window.ILAP.Curator.Store;
         if (dlcs.length <= FOLLOW_MAX
@@ -79,5 +99,5 @@
     // The game's rollback landed.
     const unfollow = (game, name) => settle(queue(true, game, name, Date.now()));
 
-    window.ILAP.Dlc = Object.freeze({ load, enabled, inline, follow, unfollow, FOLLOW_MAX });
+    window.ILAP.Dlc = Object.freeze({ load, enabled, inline, inlineLogged, follow, unfollow, FOLLOW_MAX });
 })();

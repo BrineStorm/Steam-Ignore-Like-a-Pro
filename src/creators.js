@@ -178,11 +178,15 @@
 
     // --- store tab reads ------------------------------------------------------
 
+    const reportRateLimited = (res) => window.ILAP.IgnoreGate
+        .reportRateLimited(window.ILAP.SteamNet.ignoreResult(res).retryAfterMs);
+
     // A page read, paced in the ignores' stream like every read outside a drain.
     async function readPage(url) {
         await window.ILAP.IgnoreGate.paceRead();
         try {
             const res = await window.ILAP.SteamNet.fetchWithTimeout(url, { credentials: 'include' });
+            if (res.status === 429) await reportRateLimited(res);
             return res.ok ? await res.text() : null;
         } catch (e) {
             return null;
@@ -208,7 +212,8 @@
     async function fetchAppCreators(appid, country) {
         await window.ILAP.IgnoreGate.paceRead();
         const item = await window.ILAP.SteamNet.fetchStoreItem({ appid: Number(appid) },
-            { language: 'english', country_code: country || 'US' }, { include_basic_info: true });
+            { language: 'english', country_code: country || 'US' }, { include_basic_info: true },
+            { onRateLimited: (ms) => window.ILAP.IgnoreGate.reportRateLimited(ms) });
         return item ? appCreators(item) : null;
     }
 

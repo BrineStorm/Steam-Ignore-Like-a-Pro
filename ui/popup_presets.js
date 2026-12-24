@@ -553,6 +553,7 @@
             const dot = row && row.querySelector(':scope > .list-dot:not(.leaving)');
             if (!row || !!dot === this._lit(key)) return;
             if (dot) this._foldDot(dot);
+            // eslint-disable-next-line no-unsanitized/method -- our markup, its text through escapeHTML
             else row.querySelector(':scope > .list-name').insertAdjacentHTML('afterend', this._dot(key, false));
         }
 
@@ -569,12 +570,14 @@
 
         // The end of a row: its list's state, or the + while it is on offer. A
         // list in the queue shows a ✓ in the +'s place, named for screen
-        // readers. `fresh`: it was not on screen before this redraw, so it
+        // readers. A list run to its end shows a green ✓ there, its name in
+        // its tip. `fresh`: it was not on screen before this redraw, so it
         // draws itself in.
         _tail(key, name, fresh) {
             const state = this._state(key);
             if (state === 'queued') return queuedMark('list-state', fresh);
-            if (state === 'done') return `<span class="list-state is-done">✓ ${esc(t('ignored_by'))}</span>`;
+            if (state === 'done') return `<span class="list-state is-done" role="img" tabindex="0" aria-label="${esc(t('ignored_by'))}">`
+                + `${window.ILAP_Icons.CHECK}<span class="list-done-tip" aria-hidden="true">${esc(t('ignored_by'))}</span></span>`;
             const off = this.masterOff || this._staging.has(key);
             const tips = [FLAT_TIP[key] && tipId(key), this._lit(key) && dotTipId(key)].filter(Boolean);
             const described = tips.length ? ` aria-describedby="${esc(tips.join(' '))}"` : '';
@@ -643,6 +646,7 @@
             if (this.panes.ai) {
                 // The kept AI games are in no year's list, and a game is in one year only.
                 const rows = aiBuckets(data).map(b => row(AI + '_' + b, bucketLabel(b), this.opts.listGames(data, AI + '_' + b, this.keep))).join('');
+                // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
                 this.panes.ai.innerHTML = !rows ? '' : folder(AI, this.opts.aiGames(data, this.keep).size, rows) + msg('ai');
             }
             if (this.panes.lists) {
@@ -654,6 +658,7 @@
                 const more = `<button type="button" class="list-row more-row" data-key="${esc(moreKey)}" aria-label="${esc(t('preset_more'))}">`
                     + `<span class="list-name" aria-hidden="true">…</span>${this._dot(moreKey, shownDots.has(moreKey))}</button>`;
                 // No title: the lists button's tooltip names them.
+                // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
                 this.panes.lists.innerHTML = (rest ? fold(open === AI, more, 'more-fold') + fold(open !== AI, rest, 'rest-fold') : '') + msg('lists');
             }
             for (const name of ['ai', 'lists']) if (going[name]) this._foldMsg(this.panes[name], going[name]);

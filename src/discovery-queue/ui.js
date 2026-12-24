@@ -117,7 +117,6 @@
     }
 
     const t = window.ILAP.t;
-    const escapeHTML = window.ILAP.Sanitizer.escapeHTML;
 
     class DiscoveryQueueUI {
         // resources: { getIconUrl(fileName) } (src/utils.js ResourceService)
@@ -190,7 +189,7 @@
 
             this.button = document.createElement('button');
             this.button.id = IDS.BUTTON;
-            this.button.innerHTML = `<span class="btn-symbol">▶</span> ${escapeHTML(t('start_auto_ignore'))}`;
+            this._label('▶', t('start_auto_ignore'));
             this.button.addEventListener('click', real(events.onToggle));
 
             // The sale-reward lock's reason, shown on hover while the button is
@@ -288,12 +287,19 @@
             clearTimeout(this._refuseTimer);
 
             if (isRunning) {
-                this.button.innerHTML = `<span class="btn-symbol">⏹</span> ${escapeHTML(t('stop_with_count', { count: processedCount }))}`;
+                this._label('⏹', t('stop_with_count', { count: processedCount }));
                 this.button.classList.add('running');
             } else {
-                this.button.innerHTML = `<span class="btn-symbol">▶</span> ${escapeHTML(t('start_auto_ignore'))}`;
+                this._label('▶', t('start_auto_ignore'));
                 this.button.classList.remove('running');
             }
+        }
+
+        _label(symbol, text) {
+            const sym = document.createElement('span');
+            sym.className = 'btn-symbol';
+            sym.textContent = symbol;
+            this.button.replaceChildren(sym, ' ' + text);
         }
     }
 

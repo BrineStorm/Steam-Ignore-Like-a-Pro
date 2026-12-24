@@ -39,7 +39,7 @@ module.exports = async () => {
             return;
         }
 
-        const sid = sessionId();
+        const sid = await sessionId(ctx);
         const removed = [];
         const failed = [];
         for (const appid of diff) {

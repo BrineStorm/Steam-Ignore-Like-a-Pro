@@ -19,6 +19,11 @@
     // the capsule. These labels must never be mistaken for a game's name.
     const ACTION_LABEL = /^(ignore( game)?|ignored|add to wishlist|on wishlist|wishlist|add to cart|in cart|follow(ing)?|play( now)?|install|buy now|buy)$/i;
 
+    // A link to this game, and to no other whose id starts the same (/app/12
+    // must not take /app/123).
+    const isLinkTo = (a, appid) => !!a && (/\/app\/(\d+)/.exec(a.getAttribute('href') || '') || [])[1] === String(appid);
+    const linksTo = (root, appid) => [...root.querySelectorAll(`a[href*="/app/${appid}"]`)].filter(a => isLinkTo(a, appid));
+
     class PageTitleStrategy {
         extract(appid, contextElement, root) {
             if (root === document.body || root.id === 'page_root') {
@@ -66,8 +71,7 @@
 
     class GenericTextStrategy {
         extract(appid, contextElement, root) {
-            const links = root.querySelectorAll(`a[href*="/app/${appid}"]`);
-            for (const link of links) {
+            for (const link of linksTo(root, appid)) {
                 if (link.querySelector('img')) continue;
                 const text = NameCleaner.cleanText(link.textContent);
                 if (text && text.length > 1 && text.length < 80) return text;
@@ -99,9 +103,10 @@
     class UrlPathStrategy {
         extract(appid, contextElement, root) {
             const linkSelector = `a[href*="/app/${appid}"]`;
-            const link = root.matches?.(linkSelector) ? root :
-                         root.querySelector(linkSelector) ||
-                         (contextElement && contextElement.closest ? contextElement.closest(linkSelector) : null);
+            const own = (a) => (isLinkTo(a, appid) ? a : null);
+            const link = (root.matches?.(linkSelector) && own(root)) ||
+                         linksTo(root, appid)[0] ||
+                         own(contextElement && contextElement.closest ? contextElement.closest(linkSelector) : null);
 
             if (link) {
                 const url = link.getAttribute('href');
@@ -180,6 +185,8 @@
     window.ILAP.resolveGameName = async (appid, el) => {
         const name = extractorProvider.find(appid, el);
         if (name) return name;
-        return (await Net.fetchAppName(appid)) || placeholder(appid);
+        // Unpaced: a toast waits for this name. A 429 still slows the rest down.
+        return (await Net.fetchAppName(appid,
+            { onRateLimited: (ms) => window.ILAP.IgnoreGate.reportRateLimited(ms) })) || placeholder(appid);
     };
 })();

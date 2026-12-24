@@ -228,11 +228,11 @@ test.describe('on-page widget — no scrollbars', () => {
         await page.locator('#tab-tags').click();
         const search = page.locator('#tags-search');
         await expect(search).toBeVisible();
-        let seen = await scrollingWhile(page, () => search.fill('a'));
+        let seen = await scrollingWhile(page, () => search.fill('ing'));
         expect(seen, 'no scrollbar while the suggestions open').toEqual([]);
         await expect(page.locator('#tags-suggest')).toBeVisible();
         expect(await scrolling(page), 'the suggestions open').toEqual([]);
-        seen = await scrollingWhile(page, () => search.fill('ro'));
+        seen = await scrollingWhile(page, () => search.fill('rogue'));
         expect(seen, 'no scrollbar while the list shortens').toEqual([]);
         seen = await scrollingWhile(page, () => page.keyboard.press('Escape'));
         expect(seen, 'no scrollbar while the suggestions shut').toEqual([]);

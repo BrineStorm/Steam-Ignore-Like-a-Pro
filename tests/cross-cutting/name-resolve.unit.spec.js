@@ -137,6 +137,19 @@ test.describe('resolveGameName — DOM first, appdetails fallback (unit)', () =>
             .toBe('100% Orange Juice');
     });
 
+    test('a link to a longer appid with the same start is never the game\'s', () => {
+        const link = (href) => ({ getAttribute: (n) => (n === 'href' ? href : null), querySelector: () => null, textContent: '' });
+        const links = [link('/app/123/Wrong_Game/'), link('/app/12/Right_Game/')];
+        const capsule = {
+            closest: () => null,
+            parentElement: null,
+            matches: () => false,
+            querySelector: (sel) => (sel.startsWith('a[') ? links[0] : null),
+            querySelectorAll: (sel) => (sel.startsWith('a[') ? links : []),
+        };
+        expect(loadILAP(makeFetch(() => { throw new Error('must not fetch'); })).getGameName('12', capsule)).toBe('Right Game');
+    });
+
     test('getGameName keeps its synchronous contract', () => {
         const ILAP = loadILAP(makeFetch(() => { throw new Error('must not fetch'); }));
         const name = ILAP.getGameName('555', bareCapsule());

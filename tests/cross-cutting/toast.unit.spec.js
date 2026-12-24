@@ -8,6 +8,9 @@ const { loadEscape } = require('../_escape.js');
 // The push card (src/toast.js) in Node: where it stands and its early hide.
 const SRC = path.join(__dirname, '..', '..', 'src');
 
+// The text a card shows, its nodes' and strings' in order.
+const text = (n) => (typeof n === 'string' ? n : (n.textContent || '') + n.children.map(text).join(''));
+
 function load(card, ua = 'Chrome') {
     const added = [];
     const el = (tag) => ({
@@ -15,6 +18,7 @@ function load(card, ua = 'Chrome') {
         classList: { add() {}, remove() {} }, remove() {},
         setAttribute(k, v) { this.attrs[k] = v; },
         appendChild(c) { this.children.push(c); return c; },
+        append(...c) { this.children.push(...c); },
         addEventListener(type, fn) { this.on[type] = fn; },
         querySelector: () => el('img'),
     });
@@ -86,7 +90,7 @@ test.describe('Toast (unit)', () => {
         const card = added[0];
         expect(card.className).toBe('ilap-toast queued');
         expect(sandbox.delays).toContain(6000);
-        expect(card.innerHTML).toContain('toast_open_queue');
+        expect(text(card)).toContain('toast_open_queue');
         expect(card.children.some((c) => c.attrs.class === 'ilap-ants')).toBe(true);
         card.on.click({ isTrusted: false, type: 'click', preventDefault() {} });
         expect(opened).toBe(0);
@@ -100,7 +104,7 @@ test.describe('Toast (unit)', () => {
             ILAP.t = (key) => key;
             ILAP.Widget = { queueOpener: () => 'popup', openQueue() {} };
             ILAP.showToast('x', 1000, { queued: {} });
-            expect(added[0].innerHTML.includes('toast_open_queue'), ua).toBe(hint);
+            expect(text(added[0]).includes('toast_open_queue'), ua).toBe(hint);
         }
     });
 
@@ -109,6 +113,6 @@ test.describe('Toast (unit)', () => {
         ILAP.t = (key) => key;
         ILAP.Widget = { queueOpener: () => '', openQueue() {} };
         ILAP.showToast('x', 1000, { queued: {} });
-        expect(added[0].innerHTML).not.toContain('toast_open_queue');
+        expect(text(added[0])).not.toContain('toast_open_queue');
     });
 });

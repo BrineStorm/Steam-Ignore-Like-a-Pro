@@ -152,13 +152,16 @@
     const DLC_JOBS_MAX = 10;
 
     // --- chrome.storage.local wrappers --------------------------------------
-    // Duplicated on purpose. SIXTEEN copies, and this is the list — a reader who
+    // Duplicated on purpose. TWENTY-ONE copies, and this is the list — a reader who
     // finds one that is not here has found a drift, not a discovery:
     //   gate.js, curator/lease.js, this file, curator/done-marks.js, curator/cache.js,
     //   discovery-queue/registry.js, ignore-log.js, background.js, creators.js,
     //   queue-common/sale-reward.js, queue-common/automation-notice.js,
-    //   manual-ignore/list-frame.js, preset-run.js, ai-max.js, and inline in
-    //   explore-queue/utils.js (QueueSettings, RunLedger) and dlc.js (enabled).
+    //   manual-ignore/list-frame.js, preset-run.js, ai-max.js, ui/popup_ai.js (save),
+    //   and inline in explore-queue/utils.js (QueueSettings, RunLedger), dlc.js
+    //   (enabled), manual-ignore/ai-browse.js (AiSpared), manual-ignore/main.js
+    //   (the Tags tab's read), utils.js (the stored total) and explore-queue/main.js
+    //   (byHandAdapter).
     // popup.html does not load utils.js, and a shared shim would be a new
     // cross-world file for a few stable lines. Pure helpers go to escape.js and
     // Steam reads to steam-net.js instead of being copied.
@@ -172,7 +175,7 @@
     // update swaps every script while a store page keeps running the old one,
     // and its chrome.storage calls throw from then on). That is deliberate: the
     // tab has no storage left, so there is nothing to recover — the guard would
-    // only be turning a throw into a silent no-op, twelve times over. The callers
+    // only be turning a throw into a silent no-op, once per copy. The callers
     // that are fire-and-forget absorb it instead (manual-ignore/main.js
     // _dispatch and its boot, curator/main.js pick and the droplist's cross,
     // the drainer's kick, ExploreAutomator.kick). Note serialChain hands the CALLER its rejection —

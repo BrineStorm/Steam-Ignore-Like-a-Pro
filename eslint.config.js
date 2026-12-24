@@ -2,6 +2,9 @@
 // plain scripts sharing globals through window.ILAP, the rest is Node.
 const js = require('@eslint/js');
 const globals = require('globals');
+const noUnsanitized = require('eslint-plugin-no-unsanitized');
+// HTML built only from these escapers needs no disable comment.
+const ESCAPED = { escape: { methods: ['esc', 'escapeHTML', 'Sanitizer.escapeHTML', 'window.ILAP.Sanitizer.escapeHTML'] } };
 
 module.exports = [
     { ignores: ['dist/**', 'node_modules/**', 'docs/**', 'test-results/**', 'playwright-report/**'] },
@@ -17,6 +20,16 @@ module.exports = [
             ecmaVersion: 2022,
             sourceType: 'script',
             globals: { ...globals.browser, ...globals.webextensions },
+        },
+    },
+    {
+        // Mozilla's rule with AMO's defaults, so lint flags what AMO's validator
+        // flags. The markup we keep says why where it is set.
+        files: ['src/**/*.js', 'ui/**/*.js'],
+        plugins: { 'no-unsanitized': noUnsanitized },
+        rules: {
+            'no-unsanitized/method': ['error', ESCAPED],
+            'no-unsanitized/property': ['error', ESCAPED],
         },
     },
     {

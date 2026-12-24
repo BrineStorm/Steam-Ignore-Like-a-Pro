@@ -11,8 +11,14 @@ const { SNAPSHOT_FILE, AUTH_FILE, newContext, fetchIgnored } = require('./_clean
 const { liveSaleRewardVerdict, VERDICT_ENV, UNREADABLE } = require('./_sale-reward.js');
 
 module.exports = async () => {
-    await snapshotIgnored();
+    const snapped = await snapshotIgnored();
     await askSaleReward();
+    // With no snapshot the teardown cannot take the live specs' ignores back,
+    // so the live queue specs skip.
+    if (!snapped && process.env[VERDICT_ENV] === 'allowed') {
+        process.env[VERDICT_ENV] = 'unknown';
+        console.warn('[cleanup] setup: no snapshot → the live queue specs SKIP.');
+    }
     await hideIgnoredItems();
 };
 
@@ -95,13 +101,15 @@ async function snapshotIgnored() {
             // skips rather than diffing against an empty "before" set.
             fs.writeFileSync(SNAPSHOT_FILE, JSON.stringify({ ok: false, ts: Date.now() }));
             console.warn('[cleanup] setup: not logged in or userdata empty — cleanup disabled for this run.');
-            return;
+            return false;
         }
         fs.writeFileSync(SNAPSHOT_FILE, JSON.stringify({ ok: true, ids: snap.ids, ts: Date.now() }));
         console.log(`[cleanup] setup: snapshot of ${snap.ids.length} ignored apps saved.`);
+        return true;
     } catch (e) {
         fs.writeFileSync(SNAPSHOT_FILE, JSON.stringify({ ok: false, ts: Date.now() }));
         console.warn(`[cleanup] setup failed (${e.message}) — cleanup disabled for this run.`);
+        return false;
     } finally {
         if (ctx) await ctx.dispose();
     }

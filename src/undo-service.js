@@ -35,8 +35,10 @@
         }
 
         // Undo the extension ignores of the last `n` hours or days (`unit` 'h' or 'd').
+        // Any other scope stages nothing: NaN would reach back to the log's start.
         stageSince(n, unit) {
-            const windowMs = n * UNIT_MS[unit];
+            const windowMs = Object.prototype.hasOwnProperty.call(UNIT_MS, unit) ? n * UNIT_MS[unit] : NaN;
+            if (!(windowMs > 0)) return Promise.resolve({ kind: 'empty' });
             return this._stage((log) => this.log.snapshotSince(log, Date.now() - windowMs), { n, unit });
         }
 

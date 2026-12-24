@@ -115,7 +115,7 @@
             .ilap-curator-opt:last-child { border-bottom: 0; }
             .ilap-opt-name { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
             .ilap-curator-opt:hover { background: rgba(102,192,244,.12); color: #fff; }
-            /* Keyboard focus on a row or a cross (Section 508). */
+            /* Keyboard focus on a row or a cross (accessibility). */
             .ilap-curator-opt:focus { outline: none; }
             .ilap-curator-opt:focus-visible, .ilap-opt-del:focus-visible { outline: 2px solid #66c0f4; outline-offset: -2px; }
             .ilap-curator-opt:focus-visible { background: rgba(102,192,244,.12); color: #fff; }

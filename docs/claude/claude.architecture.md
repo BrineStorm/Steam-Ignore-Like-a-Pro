@@ -55,6 +55,7 @@ The composition roots (each module's `main.js`, `curator/drainer-host.js`, `ui/p
 - `DiscoveryQueueAutomator` (`discovery-queue/logic.js`) reads the modal through the static `SlideScanner` and `document.querySelector`. Its unit spec fakes the DOM.
 - `creators.js`, `manual-ignore/bundle.js` and `curator/enumerate.js` (with `opts` for its spec) read Steam through `IgnoreGate` and `SteamNet` on the facade. Each is a thin helper around one request.
 - Shared UI helpers stay module reads (`t`, the escaper, `ILAP_Icons`, `ILAP_Tabs`, `PopupSelect`), as do `ignored-total.js`, `steam-activity.js` and the logic-free panes `popup_history.js`, `popup_settings.js`, `popup_ai.js`.
+- The 1.4.x page parts (`manual-ignore/list-frame.js`, `manual-ignore/pack-button.js`, `ai-search.js`, `undo-page.js`) are their own composition roots. The logic and a `boot()` that reads the facade sit in one file. `undo-page.js` reads `ILAP.Widget` at click time, since `widget/main.js` loads after it.
 - `IgnoreManager` (`manual-ignore/ignore-manager.js`) queries the page in `refreshBadgesForGame` and `refreshAll`. Its marks are three injected models in `manual-ignore/marks.js` (`BadgeMarks`, `TintMarks`, `BundleMarks`).
 
 A dependency whose absence would switch off a safety check or a record is required and checked at construction (the drainer's dependencies, the queue automators' `gate` and collaborators, the DQ review palette, `IgnoreManager`'s login gate and hooks, the popup panels). A wiring mistake throws. Unit specs supply inert stand-ins.

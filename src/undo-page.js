@@ -51,11 +51,10 @@
         sheet.href = chrome.runtime.getURL('ui/popup.css');
         const style = document.createElement('style');
         style.textContent = CSS;
-        const tpl = document.createElement('template');
-        tpl.innerHTML = window.ILAP_PopupMarkup;
+        const markup = window.ILAP_PopupBody();
         const anchor = document.createElement('div');
         anchor.className = 'ilap-undo-anchor';
-        for (const sel of ['.undo-btn-wrap', '#undo-tip', '#undo-menu']) anchor.appendChild(tpl.content.querySelector(sel));
+        for (const sel of ['.undo-btn-wrap', '#undo-tip', '#undo-menu']) anchor.appendChild(markup.querySelector(sel));
         shadow.append(sheet, style, anchor);
         window.ILAP.i18n.applyDom(shadow);
 

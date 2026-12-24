@@ -76,6 +76,7 @@
             ensureStyle();
             const dialog = document.createElement('dialog');
             dialog.className = 'ilap-notice';
+            // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
             dialog.innerHTML = `
                 <div class="ilap-notice-card">
                     <div class="ilap-notice-head"><img src="${ICON_URL}" alt=""><span>${esc(APP_NAME)}</span></div>

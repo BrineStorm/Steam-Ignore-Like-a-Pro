@@ -51,22 +51,19 @@
 
     // Message layer over the shared bottom-right push card (src/toast.js): when
     // the message has a "{type}" placeholder, the category name is highlighted
-    // bold in its colour; everything else is plain escaped text. `opts` as
-    // showToastHtml's.
+    // bold in its colour; everything else is plain text. `opts` as
+    // showToast's.
     function showToast(msgKey, value, duration, opts) {
         const tpl = t(msgKey);
-        let html;
+        let content = tpl;
         if (value != null && tpl.indexOf('{type}') !== -1) {
             const parts = tpl.split('{type}');
-            html = esc(parts[0] || '')
-                + `<b style="${typeStyle(value)}">${esc(t(filterKey(value)))}</b>`
-                + esc(parts[1] || '');
-        } else {
-            html = esc(tpl);
+            const name = document.createElement('b');
+            name.style.cssText = typeStyle(value);
+            name.textContent = t(filterKey(value));
+            content = [parts[0] || '', name, parts[1] || ''];
         }
-        // The markup variant on purpose: `html` above is assembled here, with
-        // every interpolated part already escaped.
-        window.ILAP.showToastHtml(html, duration, opts);
+        window.ILAP.showToast(content, duration, opts);
     }
 
     // What a resolve() answered: an empty result drops the job, so the user is
@@ -109,6 +106,7 @@
     function buildButton(report) {
         const wrap = document.createElement('span');
         wrap.className = 'ilap-curator-ctl';
+        // eslint-disable-next-line no-unsanitized/property -- our markup, its text through escapeHTML
         wrap.innerHTML = Menu.buttonHtml(BTN_ID, ICON_URL, t('curator_add_to_queue'));
 
         const gear = report.querySelector('a');
@@ -155,7 +153,10 @@
         // Aborted = injection removed. The subscriptions go with it; this guard
         // covers a read still in flight at that moment.
         const sync = () => chrome.storage.local.get([Store.QUEUE_KEY], async (res) => {
-            const undone = await readUndone();
+            let undone;
+            // A read that fails, as it does once the extension is updated under
+            // the page, leaves the button as it is.
+            try { undone = await readUndone(); } catch (e) { return; }
             if (signal.aborted) return;
             const q = Array.isArray(res[Store.QUEUE_KEY]) ? res[Store.QUEUE_KEY] : [];
             const id = curatorId();
